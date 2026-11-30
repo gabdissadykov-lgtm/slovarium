@@ -54,12 +54,50 @@
    return {url:canvas.toDataURL('image/png'),alt:`${m.title}, ${m.period}, ${index+1} из ${pages.length}`,width:W,height:H};
   });
  }
+ function filename(source,index){return `slovarium-${source.kind==='month'?'month':'challenge'}-${source.kind==='month'?source.month:source.day}-${String(index+1).padStart(2,'0')}.png`;}
+ function plainText(source,hidden){const m=model(source,hidden);return ['СЛОВАРИУМ · '+m.title,m.period,m.subtitle,...m.rows.map(r=>[r.place?r.place+' место':'',r.name,r.value,r.detail].filter(Boolean).join(' · ')),...(m.notes||[]),'Учимся вместе. Растём каждый день.'].join('\n');}
+ function pngBlob(url){const bytes=root.atob(url.split(',')[1]);return new root.Blob([Uint8Array.from(bytes,c=>c.charCodeAt(0))],{type:'image/png'});}
  function attach(prefix){
-  const $=suffix=>root.document.getElementById(prefix+'-cards-'+suffix);let source=null,fingerprint='',snapshot='',opened=false;
-  function clear(){source=null;fingerprint='';snapshot='';opened=false;$('open').disabled=true;$('panel').hidden=true;$('images').replaceChildren();$('status').textContent='';}
-  function prepare(){if(!source)return;try{const pages=render(source,$('hide').checked);$('images').replaceChildren();for(const page of pages){const img=root.document.createElement('img');img.src=page.url;img.alt=page.alt;img.width=W;img.height=H;$('images').append(img);}snapshot=fingerprint;$('status').textContent=`Карточек: ${pages.length}. Предпросмотр PNG 1080 × 1440. Сохранение появится на следующем этапе.`;}catch{$('images').replaceChildren();$('status').textContent='Не удалось подготовить карточку. Попробуйте обновить предпросмотр.';}}
-  $('open').onclick=()=>{if(!source)return;opened=true;$('panel').hidden=false;prepare();};$('refresh').onclick=prepare;$('hide').onchange=()=>{if(opened)prepare();};$('close').onclick=()=>{opened=false;$('panel').hidden=true;$('images').replaceChildren();snapshot='';};clear();
-  return {clear,update(value){source=value?copy(value):null;fingerprint=JSON.stringify(source);$('open').disabled=!source;if(!source){$('images').replaceChildren();$('status').textContent='Нет подтверждённых данных для карточки.';}else if(opened&&snapshot!==fingerprint)$('status').textContent='Данные изменились. Обновите карточку перед дальнейшим использованием.';}};
+  const $=suffix=>root.document.getElementById(prefix+'-cards-'+suffix);
+  let source=null,fingerprint='',snapshot='',opened=false,pages=[],frozen=null,text='',generation=0,busy=false;
+  const buttons=['download','all','copy','share','text'];
+  function controls(){const ready=Boolean(source&&pages.length&&snapshot===fingerprint&&!busy);$('actions').hidden=!pages.length;for(const key of buttons)$(key).disabled=!ready;$('page').disabled=!ready;}
+  function discard(){++generation;busy=false;pages=[];frozen=null;text='';snapshot='';$('images').replaceChildren();$('page').replaceChildren();controls();}
+  function clear(){source=null;fingerprint='';opened=false;discard();$('open').disabled=true;$('panel').hidden=true;$('status').textContent='';}
+  function prepare(){if(!source)return;discard();try{
+   const prepared=render(source,$('hide').checked);frozen=copy(source);text=plainText(frozen,$('hide').checked);
+   pages=prepared.map((page,index)=>({...page,blob:pngBlob(page.url),name:filename(frozen,index)}));
+   for(const [index,page]of pages.entries()){
+    const img=root.document.createElement('img');img.src=page.url;img.alt=page.alt;img.width=W;img.height=H;$('images').append(img);
+    const option=root.document.createElement('option');option.value=String(index);option.textContent=`Карточка ${index+1} из ${pages.length}`;$('page').append(option);
+   }
+   $('page').value='0';snapshot=fingerprint;$('all').textContent=`Скачать все (${pages.length})`;
+   $('status').textContent=`Карточек: ${pages.length}. PNG 1080 × 1440. Выберите карточку для копирования или скачивания.`;
+  }catch{discard();$('status').textContent='Не удалось подготовить карточку. Попробуйте обновить предпросмотр.';}controls();}
+  function ready(){return opened&&source&&pages.length&&snapshot===fingerprint&&!busy;}
+  function selected(){return pages[Number($('page').value)]||pages[0];}
+  function download(page){const a=root.document.createElement('a');a.href=page.url;a.download=page.name;root.document.body.append(a);try{a.click();}finally{a.remove();}}
+  function save(all){if(!ready())return;try{for(const page of all?pages:[selected()])download(page);$('status').textContent=all?'Передано браузеру файлов: '+pages.length+'. Если браузер заблокировал несколько загрузок, скачайте карточки по одной.':'Карточка передана браузеру для скачивания. Проверьте «Загрузки».';}catch{$('status').textContent='Браузер не начал скачивание. Попробуйте скачать выбранную карточку ещё раз.';}}
+  function perform(action,success){
+   if(!ready())return;const ticket=++generation;busy=true;controls();
+   let pending;try{pending=action();}catch(e){pending=Promise.reject(e);}
+   Promise.resolve(pending).then(()=>{if(ticket===generation&&opened&&snapshot===fingerprint)$('status').textContent=success;},e=>{if(ticket===generation&&opened&&snapshot===fingerprint)$('status').textContent=e?.name==='AbortError'?'Отправка отменена. Карточки можно скачать.':'Действие недоступно или не разрешено. Скачайте PNG и отправьте вручную.';}).finally(()=>{if(ticket===generation){busy=false;controls();}});
+  }
+  $('download').onclick=()=>save(false);$('all').onclick=()=>save(true);
+  $('copy').onclick=()=>perform(()=>{
+   if(!root.isSecureContext||!root.ClipboardItem||!root.navigator?.clipboard?.write)throw Error('unsupported');
+   return root.navigator.clipboard.write([new root.ClipboardItem({'image/png':selected().blob})]);
+  },'Карточка скопирована как PNG-изображение.');
+  $('text').onclick=()=>perform(()=>{if(!root.isSecureContext||!root.navigator?.clipboard?.writeText)throw Error('unsupported');return root.navigator.clipboard.writeText(text);},'Текст скопирован.');
+  $('share').onclick=()=>perform(()=>{
+   if(!root.isSecureContext||!root.File||!root.navigator?.share||!root.navigator?.canShare)throw Error('unsupported');
+   const files=pages.map(p=>new root.File([p.blob],p.name,{type:'image/png'}));
+   if(!root.navigator.canShare({files}))throw Error('unsupported');
+   return root.navigator.share({files,title:'Словариум'});
+  },'Карточки переданы выбранному приложению. Завершите публикацию в нём.');
+  $('open').onclick=()=>{if(!source)return;opened=true;$('panel').hidden=false;prepare();};$('refresh').onclick=prepare;$('hide').onchange=()=>{if(opened)prepare();};
+  $('close').onclick=()=>{opened=false;discard();$('panel').hidden=true;};clear();
+  return {clear,update(value){source=value?copy(value):null;fingerprint=JSON.stringify(source);$('open').disabled=!source;if(!source){discard();$('status').textContent='Нет подтверждённых данных для карточки.';}else if(opened&&snapshot!==fingerprint){++generation;busy=false;$('status').textContent='Данные изменились. Обновите карточку перед дальнейшим использованием.';}controls();}};
  }
- const api={wrap,model,paginate,render,attach};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SlovariumCards=api;
+ const api={wrap,model,paginate,render,filename,plainText,attach};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SlovariumCards=api;
 })(typeof window!=='undefined'?window:globalThis);
