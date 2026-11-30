@@ -36,8 +36,8 @@ function mount({F,db,family,child,role,core,onError,onCompleted=()=>{},recovery=
   function p(text){const el=document.createElement('p');el.textContent=text;box.append(el);return el;}
   if(!state){p(isParent?'Выберите тему и пригласите ребёнка.':'Здесь появится приглашение родителя.');return;}
   if(state.status==='waiting'){
-   p(isParent?(state.ready?'Ребёнок готов. Начните проверку.':'Ждём, когда ребёнок нажмёт «Начать» на своём устройстве.'):'Родитель приглашает на проверку');
-   if(!isParent)box.append(button('Начать',()=>act(async()=>F.runTransaction(db,async tx=>{const snap=await tx.get(live);if(snap.data()?.session!==state.session||snap.data()?.status!=='waiting')throw Error('Приглашение изменилось');tx.update(live,{ready:true});}))));
+   p(isParent?(state.ready?'Ребёнок готов. Начните проверку.':'Ждём, когда ребёнок нажмёт «Начать» на своём устройстве.'):(state.ready?'Ты готов. Ждём начала проверки родителем.':'Родитель приглашает на проверку'));
+   if(!isParent&&!state.ready){const id=state.session;box.append(button('Начать',()=>act(async()=>F.runTransaction(db,async tx=>{const snap=await tx.get(live);if(snap.data()?.session!==id||snap.data()?.status!=='waiting')throw Error('Приглашение изменилось');if(snap.data().ready)return;tx.update(live,{ready:true});}))));}
    if(isParent&&state.ready)box.append(button('Начать проверку',()=>change('start')));
   }else if(state.status==='active'){
    p(`Слово ${state.word} из ${state.total/2} · Переведи на ${names[state.to]}`);
@@ -47,7 +47,7 @@ function mount({F,db,family,child,role,core,onError,onCompleted=()=>{},recovery=
   }else p(state.status==='completed'?'Проверка завершена!':'Проверка отменена');
   if(isParent&&['waiting','active'].includes(state.status))box.append(button('Отменить проверку',()=>{if(root.confirm('Отменить проверку? Частичная попытка не считается завершённой.'))void change('cancel');}));
  }
- async function act(fn){if(busy||!confirmed||!navigator.onLine)return;busy=true;message='';draw();try{await fn();}catch(e){message=e.message;onError(e);}finally{busy=false;draw();}}
+ async function act(fn){if(busy||!confirmed||!navigator.onLine)return;busy=true;message='';draw();try{await fn();}catch(e){message=e.code?.includes('permission-denied')?'Не удалось сохранить действие. Проверьте связь и попробуйте ещё раз.':e.message;onError(e,{operation:true});}finally{busy=false;draw();}}
  async function change(kind,grade){const expected=state?.step,id=state?.session;return act(()=>F.runTransaction(db,async tx=>{
   const [pub,priv]=await Promise.all([tx.get(live),tx.get(ref(id))]);
   if(!pub.exists()||pub.data().session!==id||!priv.exists())throw Error('Проверка изменилась');

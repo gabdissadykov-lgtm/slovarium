@@ -252,7 +252,10 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  denied(await read(oralLive,stranger));denied(await read(oralPrivate,stranger));denied(await read(oralLive));
  denied(await write(oralPrivate,{grades:[0]},kid,true));denied(await write(oralLive,{step:1},kid,true));
  denied(await write(oralLive,{ready:true,prompt:'cheat'},kid,true));
- ok(await write(oralLive,{ready:true},kid,true));
+ const readySnapshot=JSON.parse((await read(oralLive,kid)).text);
+ const readyCommit=()=>request(':commit','POST',{writes:[{update:{name:`projects/${project}/databases/(default)/documents/${oralLive}`,fields:fields({ready:true})},updateMask:{fieldPaths:['ready']},currentDocument:{updateTime:readySnapshot.updateTime}}]},kid);
+ ok(await readyCommit()); // Web SDK transaction commit, including its update-time precondition.
+ denied(await write(oralLive,{ready:true},kid,true)); // Repeated ready write is forbidden; client must skip it.
  denied(await write(oralLive,{ready:false},kid,true));
  ok(await write(oralLive,{status:'active'},owner,true));denied(await write(oralLive,{ready:true},kid,true));
  denied(await write(oralLive,{step:2},stranger,true));

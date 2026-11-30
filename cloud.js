@@ -82,8 +82,8 @@ async function startCloud(){
    if(reload)location.reload();
   }else{window.SlovariumUI?.profile('Доступ отключён');$('child-pairing').hidden=false;}
  }
- function fail(e){
-  if(role==='child'&&(e.code?.includes('permission-denied')||e.message?.includes('Доступ к профилю отключён'))){revokeProfile('Доступ к профилю отключён. Обратитесь к родителю.',{purge:true});return;}
+ function fail(e,{operation=false}={}){
+  if(role==='child'&&!operation&&(e.code?.includes('permission-denied')||e.message?.includes('Доступ к профилю отключён'))){revokeProfile('Доступ к профилю отключён. Обратитесь к родителю.',{purge:true});return;}
   status(friendly(e));
  }
  function repaint(){active?.repaint?.();window.SlovariumUI?.refreshHeader?.();}

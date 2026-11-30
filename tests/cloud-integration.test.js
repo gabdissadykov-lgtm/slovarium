@@ -48,7 +48,7 @@ function backend(){
   writeBatch(){const refs=[];return {delete:ref=>refs.push(ref),async commit(){controls.batch++;if(controls.batch===controls.failBatchAt)throw Object.assign(Error('Сбой сети'),{code:'unavailable'});for(const ref of refs)docs.delete(ref.path);notify();}};},
   serverTimestamp:()=>({server:true}),Timestamp:{fromDate:d=>d.toISOString()},
   onSnapshot(ref,options,callback){const fn=typeof options==='function'?options:callback;const l={ref,fn};listeners.push(l);queueMicrotask(()=>fn(get(ref)));return ()=>listeners.splice(listeners.indexOf(l),1);},
-  runTransaction(db,fn){const task=serial.then(async()=>{const writes=[];const tx={get:async ref=>snap(ref),set:(ref,value)=>writes.push([ref,value]),update:(ref,value)=>writes.push([ref,{...docs.get(ref.path),...value}]),delete:ref=>writes.push([ref,null])};await fn(tx);for(const [ref,value]of writes){if(value===null)docs.delete(ref.path);else docs.set(ref.path,structuredClone(value));}notify();if(controls.loseNextAck){controls.loseNextAck=false;throw Object.assign(Error('Нет подтверждения'),{code:'unavailable'});}});serial=task.catch(()=>{});return task;},
+  runTransaction(db,fn){const task=serial.then(async()=>{const writes=[];const tx={get:async ref=>snap(ref),set:(ref,value)=>writes.push([ref,value]),update:(ref,value)=>writes.push([ref,{...docs.get(ref.path),...value}]),delete:ref=>writes.push([ref,null])};await fn(tx);controls.onCommit?.(writes);for(const [ref,value]of writes){if(value===null)docs.delete(ref.path);else docs.set(ref.path,structuredClone(value));}notify();if(controls.loseNextAck){controls.loseNextAck=false;throw Object.assign(Error('Нет подтверждения'),{code:'unavailable'});}});serial=task.catch(()=>{});return task;},
   async addDoc(ref,value){const id='kid'+(docs.size+1),path=ref.path+'/'+id;docs.set(path,structuredClone(value));notify();return {id,path};},
   async updateDoc(ref,value){docs.set(ref.path,{...docs.get(ref.path),...value});notify();}
  };
@@ -199,6 +199,26 @@ test('deletion: child cannot start cleanup even if a parent confirmation is forc
  const back=backend(),family='parent-uid',child='child-1',uid='anonymous-uid-123456789012345',path=`families/${family}/children/${child}`;
  back.docs.set(path,{name:'Алия',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
  const kid=await session(back,{uid,isAnonymous:true});await kid.elements['participant-confirm'].click();assert.ok(back.docs.has(path));assert.equal(back.docs.get(path).deleting,undefined);
+});
+
+test('oral readiness: waiting after confirmation, stale clicks, rejected write, lost acknowledgement and F5 preserve access',async()=>{
+ const back=backend(),family='ready-parent',child='ready-child',uid='ready-anonymous-device-123456',path=`families/${family}/children/${child}`,live=path+'/checkLive/current';
+ back.docs.set(path,{name:'Тест',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
+ back.docs.set(live,{session:'ready-check',status:'waiting',step:0,total:10,ready:false,prompt:'house',from:'en',to:'kk',word:1});
+ const first=await session(back,{uid,isAnonymous:true}),second=await session(back,{uid,isAnonymous:true});
+ const start=s=>s.elements['check-current'].children.find(e=>e.textContent==='Начать');
+ const button=start(first),stale=start(second);assert.ok(button);assert.ok(stale);
+ back.controls.onCommit=writes=>{if(writes.some(([ref])=>ref.path===live))throw Object.assign(Error('Rejected ready write'),{code:'permission-denied'});};
+ await button.click();await settle();
+ assert.equal(first.active.disposed,undefined);assert.equal(first.elements['profile-button'].textContent,'Тест');assert.equal(back.docs.get(live).ready,false);assert.ok(start(first));
+ assert.match(first.elements['check-status'].textContent,/Не удалось сохранить действие/);
+ let readyWrites=0;back.controls.onCommit=writes=>{for(const [ref,value]of writes)if(ref.path===live){assert.equal(back.docs.get(live).ready,false,'repeat must not write ready again');assert.equal(value.ready,true);readyWrites++;}};
+ back.controls.loseNextAck=true;await start(first).click();await settle();
+ assert.equal(back.docs.get(live).ready,true);assert.equal(start(first),undefined);assert.match(first.elements['check-current'].children[0].textContent,/Ждём начала/);
+ await stale.click();await settle();assert.equal(readyWrites,1);assert.equal(second.active.disposed,undefined);assert.equal(start(second),undefined);
+ const fresh=await session(back,{uid,isAnonymous:true},{local:first.local});assert.equal(start(fresh),undefined);assert.match(fresh.elements['check-current'].children[0].textContent,/Ждём начала/);
+ back.docs.set(live,{...back.docs.get(live),session:'new-invitation',ready:false});back.notify();await settle();await stale.click();await settle();assert.equal(back.docs.get(live).ready,false);assert.match(second.elements['check-status'].textContent,/Приглашение изменилось/);
+ back.docs.set(path,{...back.docs.get(path),archived:true,accessVersion:1});back.notify();await settle();assert.equal(fresh.active.disposed,true);assert.equal(fresh.elements['profile-button'].textContent,'Доступ отключён');
 });
 
 test('oral: two independent sessions, invitation, readiness, duplicate grade, F5, offline, history and profile cleanup',async()=>{
