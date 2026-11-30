@@ -36,6 +36,7 @@
   return rows;
  }
  function mount({F,db,family,core,getChildren,isCurrent,getFamilyReady,now=Date.now}){
+  const preview=root.SlovariumCards?.attach('family-board');
   const $=id=>root.document.getElementById(id),states=new Map(),excluded=new Set();
   let visible=false,stopped=false,day=dayKey(now()),followToday=true;
   const children=()=>getChildren().filter(c=>!c.deleting),selected=()=>children().filter(c=>!excluded.has(c.id));
@@ -47,13 +48,15 @@
    const list=$('family-board-results');list.replaceChildren();
    const people=selected(),today=dayKey(now());$('family-board-date').max=today;
    $('family-board-period').textContent=(day===today?'Успехи за сегодня · ':'Успехи за день · ')+day.split('-').reverse().join('.');
-   if(!people.length){$('family-board-status').textContent=getFamilyReady()?'Выберите участников своей семьи.':'Загружаем список семьи…';return;}
+   if(!people.length){preview?.update(null);$('family-board-status').textContent=getFamilyReady()?'Выберите участников своей семьи.':'Загружаем список семьи…';return;}
    const error=people.some(p=>states.get(p.id)?.error),ready=navigator.onLine&&getFamilyReady()&&people.every(p=>{const s=states.get(p.id);return s?.metaReady&&s?.queryReady&&!s.error;});
    $('family-board-status').textContent=ready?'Все результаты подтверждены сервером.':error?'Не удалось загрузить все результаты. Места пока неизвестны. Проверьте связь и нажмите «Обновить».':!navigator.onLine?'Нет связи. Места и итоги неизвестны до подтверждения сервера.':'Проверяем результаты всех участников. Места пока неизвестны.';
    let ranked;
    try{ranked=ready?rank(day,people.map(p=>({...p,firstCompletedAt:states.get(p.id).start,modules:completions(states.get(p.id).events,core.courseLessons,core.courseModules)}))):people;}
    catch{ $('family-board-status').textContent='История содержит неполные данные. Места и итоги неизвестны.';ranked=null; }
-   if(!ranked)return;
+   if(!ranked){preview?.update(null);return;}
+   if(!ready)preview?.update(null);
+   if(ready)preview?.update({kind:'challenge',day,rows:ranked,order:people.map(p=>p.id)});
    for(const row of ranked){
     const card=root.document.createElement('article'),title=root.document.createElement('h2'),score=root.document.createElement('p'),note=root.document.createElement('p');
     card.className='family-board-card';title.textContent=row.name;
@@ -122,7 +125,7 @@
   return {
    open(){if(stopped||!isCurrent())return;visible=true;if(followToday)day=dayKey(now());$('family-board-date').value=day;controls();reconcile();},
    refreshChildren(){if(current()){controls();reconcile();}},
-   close(){visible=false;clearStates();$('family-board-results').replaceChildren();$('family-board-participants').replaceChildren();$('family-board-status').textContent='';$('family-board-period').textContent='';},
+   close(){preview?.clear();visible=false;clearStates();$('family-board-results').replaceChildren();$('family-board-participants').replaceChildren();$('family-board-status').textContent='';$('family-board-period').textContent='';},
    stop(){stopped=true;this.close();clearInterval(timer);root.removeEventListener('online',network);root.removeEventListener('offline',network);root.document.removeEventListener?.('visibilitychange',visibility);$('family-board-date').onchange=null;$('family-board-today').onclick=null;$('family-board-refresh').onclick=null;}
   };
  }

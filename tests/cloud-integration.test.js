@@ -167,6 +167,7 @@ async function session(back,user,options={}){
  context.window.document=context.document;
  const uiSource=fs.readFileSync('script.js','utf8');vm.runInNewContext(uiSource.slice(uiSource.indexOf('function initializeInterface()'),uiSource.indexOf('\nfunction mount(online='))+'\nwindow.SlovariumUI=initializeInterface();',context);
  vm.runInNewContext(fs.readFileSync('learning-history.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('report-cards.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('monthly-report.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('family-board.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);

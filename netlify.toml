@@ -1,5 +1,5 @@
 [build]
-  command = "mkdir -p dist && cp index.html styles.css script.js preparation.js review.js checkpoint.js learning-history.js monthly-report.js family-board.js firebase-config.js cloud-model.js oral-check.js recovery.js cloud.js _headers dist/"
+  command = "mkdir -p dist && cp index.html styles.css script.js preparation.js review.js checkpoint.js learning-history.js monthly-report.js family-board.js report-cards.js firebase-config.js cloud-model.js oral-check.js recovery.js cloud.js _headers dist/"
   publish = "dist"
 
 [build.environment]

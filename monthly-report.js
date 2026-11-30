@@ -50,12 +50,13 @@
   return ranked.sort((a,b)=>b.correct*a.total-a.correct*b.total||b.covered*a.levels-a.covered*b.levels||a.module-b.module).slice(0,3);
  }
  function mount({F,db,family,child,core,isCurrent,getName,storage}){
+  const preview=root.SlovariumCards?.attach('monthly');
   const $=id=>root.document.getElementById(id),cache=new Map(),storageKey=`slovarium.reportMonth:${family}:${child}`;
   let visible=false,stopped=false,request=0,month=currentMonth();
   try{const saved=storage?.getItem(storageKey);if(saved){period(saved);if(saved<=currentMonth())month=saved;}}catch{}
   const collection=name=>F.collection(db,'families',family,'children',child,name);
   const rows=snap=>snap.docs.map(d=>({...d.data(),id:d.id}));
-  function clear(){ $('monthly-metrics').replaceChildren();$('monthly-best-list').replaceChildren();$('monthly-best').hidden=true;$('monthly-period-note').textContent='';$('monthly-history-note').textContent=''; }
+  function clear(){ preview?.clear(); $('monthly-metrics').replaceChildren();$('monthly-best-list').replaceChildren();$('monthly-best').hidden=true;$('monthly-period-note').textContent='';$('monthly-history-note').textContent=''; }
   function draw(data,stale=false){
    clear();const box=$('monthly-metrics');
    const labels={days:'Дней с занятиями',cards:'Прохождений карточек',sentences:'Прохождений предложений',cardLessons:'Разных уроков карточек',sentenceLessons:'Разных уроков предложений',wordAwards:'Первых наград за слова',sentenceAwards:'Первых наград за предложения',oralChecks:'Очных проверок'};
@@ -78,6 +79,7 @@
    const first=data.firstCompletedAt;
    $('monthly-history-note').textContent=Number.isSafeInteger(first)?`История обычных занятий: данные с ${dayKey(first).split('-').reverse().join('.')}.`:'История обычных занятий пока не началась.';
    if(Number.isSafeInteger(first)&&first>period(month).start)$('monthly-history-note').textContent+=' История выбранного месяца неполная.';
+   preview?.update({kind:'month',month,name:getName(),summary:data.summary,best:data.best,notes:[...notes,$('monthly-history-note').textContent,...(stale?['Нет свежих данных. Снимок может быть неполным.']:[])]});
    $('monthly-status').textContent=stale?'Нет свежих данных. Показан ранее загруженный снимок; он может быть неполным. Проверьте связь и нажмите «Обновить».':`Данные подтверждены сервером. Обновлено ${new Date(data.loadedAt).toLocaleString('ru-RU',{timeZone:'Asia/Aqtau'})}.`;
   }
   async function load(){
