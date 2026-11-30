@@ -27,6 +27,38 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  ok(await read(profile,kid));denied(await read(profile,stranger));denied(await read(profile));
  denied(await write(profile,{name:'Hacked'},kid,true));denied(await write(profile,{archived:true,accessVersion:1},kid,true));
  denied(await write(profile,{name:'Hacked'},stranger,true));
+ // 015: immutable history + start marker are an atomic pair. No list access for children.
+ const hid='h-11111111-1111-4111-8111-111111111111',hpath=profile+'/learningHistory/'+hid;
+ const he={version:1,uid:device,accessVersion:0,lesson:'m1-l1',module:1,level:'cards',signature:'catalog-v1',correct:18,total:20,errors:2,clean:18,completedAt:1796070000000};
+ const hwrite=(path,data,stamp,mask)=>({update:{name:`projects/${project}/databases/(default)/documents/${path}`,fields:fields(data)},...(mask?{updateMask:{fieldPaths:Object.keys(data)}}:{}),...(stamp?{updateTransforms:[{fieldPath:stamp,setToServerValue:'REQUEST_TIME'}]}:{})});
+ const hbatch=(event=he,first=event.completedAt,id=hid)=>[
+  hwrite(profile+'/learningHistory/'+id,event,'confirmedAt'),
+  hwrite(profile+'/historyMeta/current',{version:1,firstCompletedAt:first,lastAttempt:id},'updatedAt'),
+  hwrite(profile,{activity:true},null,true)
+ ];
+ const hc=(writes,user=kid)=>request(':commit','POST',{writes},user);
+ denied(await hc([hbatch()[0]]));denied(await hc([hbatch()[1]]));
+ denied(await hc(hbatch(),owner));denied(await hc(hbatch(),stranger));
+ denied(await hc(hbatch({...he,correct:21,clean:21})));
+ denied(await hc(hbatch({...he,module:2})));
+ denied(await hc(hbatch({...he,lesson:'m2-l1',module:2})));
+ denied(await hc(hbatch({...he,lesson:'missing'})));
+ denied(await hc(hbatch({...he,level:'practice'})));
+ denied(await hc(hbatch({...he,accessVersion:1})));
+ denied(await hc(hbatch({...he,uid:parent})));
+ denied(await hc(hbatch({...he,level:'sentences',total:10,correct:10,clean:9})));
+ denied(await hc(hbatch(he,he.completedAt-1)));
+ assert.equal((await read(hpath,kid)).status,404); // nonexistent ID acknowledged as absent
+ ok(await hc(hbatch()));ok(await read(hpath,owner));ok(await read(hpath,kid));
+ ok(await read(profile+'/historyMeta/current',kid));
+ denied(await read(profile+'/learningHistory',kid));denied(await read(hpath,stranger));
+ denied(await hc(hbatch())); // never overwrite timestamps or results on retry
+ const hid2='h-22222222-2222-4222-8222-222222222222',earlier={...he,correct:10,clean:10,errors:10,completedAt:he.completedAt-86400000};
+ denied(await hc(hbatch(earlier,he.completedAt,hid2)));
+ ok(await hc(hbatch(earlier,earlier.completedAt,hid2)));
+ const metaResult=await read(profile+'/historyMeta/current',owner);ok(metaResult);
+ assert.equal(JSON.parse(metaResult.text).fields.firstCompletedAt.integerValue,String(earlier.completedAt));
+ denied(await request('/'+hpath,'DELETE',null,kid));denied(await request('/'+hpath,'DELETE',null,owner));
  // New child and device binding commit atomically; an occupied code cannot be moved.
  const freshUid='new-anonymous-device-123456789',freshKid={uid:freshUid,provider:'anonymous'},freshProfile=`families/${parent}/children/atomic-child`;
  ok(await write('devices/'+freshUid,{family:'',child:''},freshKid));
@@ -38,6 +70,7 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  denied(await createAndPair(freshProfile,freshUid,stranger));
  assert.equal((await read(freshProfile,owner)).status,404);
  ok(await createAndPair(freshProfile,freshUid,owner));ok(await read(freshProfile,freshKid));
+ denied(await read(hpath,freshKid));
  const orphan=`families/${parent}/children/should-not-exist`;
  denied(await createAndPair(orphan,freshUid,owner));assert.equal((await read(orphan,owner)).status,404);
  denied(await write('devices/'+freshUid,{family:parent,child:'missing-profile',accessVersion:0},owner));
@@ -305,6 +338,10 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
   {update:{name:`projects/${project}/databases/(default)/documents/${profile}/results/m1-l2`,fields:fields(score)}}
  ]},owner);denied(invalidLock);
  ok(await write(profile,{deleting:true,archived:true,accessVersion:2},owner,true));
+ denied(await read(hpath,kid));denied(await hc(hbatch(he,he.completedAt,'h-33333333-3333-4333-8333-333333333333')));
+ ok(await request('/'+hpath,'DELETE',null,owner));
+ ok(await request('/'+profile+'/learningHistory/'+hid2,'DELETE',null,owner));
+ ok(await request('/'+profile+'/historyMeta/current','DELETE',null,owner));
  denied(await read(oralLive,kid));denied(await write(oralPrivate,{grades:[1]},owner,true));
  ok(await request('/'+markPath,'DELETE',null,owner));ok(await request('/'+profile+'/preparation/sentences_m1-r001','DELETE',null,owner));
  ok(await request('/'+oralPrivate,'DELETE',null,owner));ok(await request('/'+oralLive,'DELETE',null,owner));

@@ -366,13 +366,52 @@ service cloud.firestore {
     allow update: if false;
     allow delete: if parent(family) && deletingProfile(family,child);
    }
+    function lessonSize(id) {return {"m1-l1":20,"m1-l2":20,"m1-l3":20,"m1-l4":20,"m1-l5":20,"m1-l6":20,"m1-l7":20,"m1-l8":20,"m1-l9":20,"m2-l1":20,"m2-l2":20,"m2-l3":20,"m2-l4":20,"m2-l5":20,"m2-l6":20,"m2-l7":20,"m2-l8":18,"m2-l9":18,"m2-l10":18,"m3-l1":20,"m3-l2":20,"m3-l3":20,"m3-l4":20,"m3-l5":20,"m3-l6":18,"m3-l7":18,"m3-l8":18,"m3-l9":18,"m3-l10":18,"m4-l1":20,"m4-l2":20,"m4-l3":20,"m4-l4":20,"m4-l5":20,"m4-l6":20,"m4-l7":20,"m4-l8":20,"m4-l9":18,"m4-l10":18,"m4-l11":18,"m5-l1":20,"m5-l2":20,"m5-l3":20,"m5-l4":20,"m5-l5":20,"m5-l6":20,"m5-l7":20,"m5-l8":20,"m5-l9":18,"m5-l10":18,"m6-l1":20,"m6-l2":20,"m6-l3":20,"m6-l4":18,"m6-l5":18,"m6-l6":18,"m6-l7":18,"m6-l8":18,"m6-l9":18,"m6-l10":18,"m6-l11":18,"m7-l1":20,"m7-l2":20,"m7-l3":20,"m7-l4":20,"m7-l5":20,"m7-l6":20,"m7-l7":20,"m7-l8":20,"m7-l9":20,"m7-l10":18,"m8-l1":20,"m8-l2":20,"m8-l3":18,"m8-l4":18,"m8-l5":18,"m8-l6":18,"m8-l7":18,"m8-l8":18,"m8-l9":18,"m9-l1":20,"m9-l2":20,"m9-l3":20,"m9-l4":20,"m9-l5":18,"m9-l6":18}[id];}
+   match /learningHistory/{attempt} {
+    function validHistory() {
+     let d=request.resource.data;
+     let p=get(/databases/$(database)/documents/families/$(family)/children/$(child)).data;
+     let meta=getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)/historyMeta/current).data;
+     let size=lessonSize(d.lesson);
+     return attempt.matches('h-[a-f0-9-]{36}') &&
+      d.keys().hasOnly(['version','uid','accessVersion','lesson','module','level','signature','correct','total','errors','clean','completedAt','confirmedAt']) &&
+      d.version==1 && d.uid==request.auth.uid && d.accessVersion==generation(p) &&
+      d.module==entryModule(d.lesson) && allowed(p,d.module) && d.level in ['cards','sentences'] &&
+      d.signature is string && d.signature.size()>0 && d.signature.size()<2000 &&
+      d.total==(d.level=='cards'?size:(size / 2)) && d.correct is int && d.correct>=0 && d.correct<=d.total &&
+      d.clean==d.correct && d.errors is int && d.errors>=d.total-d.correct &&
+      d.completedAt is int && d.completedAt>0 && d.completedAt<253402300800000 && d.confirmedAt==request.time &&
+      meta.lastAttempt==attempt && meta.updatedAt==request.time &&
+      getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)).data.activity==true;
+    }
+    allow get: if parent(family) || (ownChild(family,child) && (!exists(/databases/$(database)/documents/families/$(family)/children/$(child)/learningHistory/$(attempt)) || resource.data.uid==request.auth.uid));
+    allow list: if parent(family);
+    allow create: if ownChild(family,child) && activeAfter(family,child) && validHistory();
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /historyMeta/{slot} {
+    function validHistoryMeta() {
+     let d=request.resource.data;
+     let path=/databases/$(database)/documents/families/$(family)/children/$(child)/learningHistory/$(d.lastAttempt);
+     let e=getAfter(path).data;
+     return slot=='current' && d.keys().hasOnly(['version','firstCompletedAt','lastAttempt','updatedAt']) &&
+      d.version==1 && d.updatedAt==request.time && !exists(path) && e.uid==request.auth.uid && e.confirmedAt==request.time &&
+      d.firstCompletedAt==(exists(/databases/$(database)/documents/families/$(family)/children/$(child)/historyMeta/current)?
+       (resource.data.firstCompletedAt<e.completedAt?resource.data.firstCompletedAt:e.completedAt):e.completedAt);
+    }
+    allow get: if slot=='current' && (parent(family) || ownChild(family,child));
+    allow list: if parent(family);
+    allow create,update: if ownChild(family,child) && activeAfter(family,child) && validHistoryMeta();
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
    match /results/{lesson} {
     function score(s,total) {
      return s is map && s.firstTryCorrect is int && s.firstTryCorrect>=0 && s.firstTryCorrect<=total &&
       s.errors is int && s.errors>=total-s.firstTryCorrect && s.total==total;
     }
     function improved(old,next) {return next.firstTryCorrect>old.firstTryCorrect || (next.firstTryCorrect==old.firstTryCorrect && next.errors<=old.errors);}
-    function lessonSize(id) {return {"m1-l1":20,"m1-l2":20,"m1-l3":20,"m1-l4":20,"m1-l5":20,"m1-l6":20,"m1-l7":20,"m1-l8":20,"m1-l9":20,"m2-l1":20,"m2-l2":20,"m2-l3":20,"m2-l4":20,"m2-l5":20,"m2-l6":20,"m2-l7":20,"m2-l8":18,"m2-l9":18,"m2-l10":18,"m3-l1":20,"m3-l2":20,"m3-l3":20,"m3-l4":20,"m3-l5":20,"m3-l6":18,"m3-l7":18,"m3-l8":18,"m3-l9":18,"m3-l10":18,"m4-l1":20,"m4-l2":20,"m4-l3":20,"m4-l4":20,"m4-l5":20,"m4-l6":20,"m4-l7":20,"m4-l8":20,"m4-l9":18,"m4-l10":18,"m4-l11":18,"m5-l1":20,"m5-l2":20,"m5-l3":20,"m5-l4":20,"m5-l5":20,"m5-l6":20,"m5-l7":20,"m5-l8":20,"m5-l9":18,"m5-l10":18,"m6-l1":20,"m6-l2":20,"m6-l3":20,"m6-l4":18,"m6-l5":18,"m6-l6":18,"m6-l7":18,"m6-l8":18,"m6-l9":18,"m6-l10":18,"m6-l11":18,"m7-l1":20,"m7-l2":20,"m7-l3":20,"m7-l4":20,"m7-l5":20,"m7-l6":20,"m7-l7":20,"m7-l8":20,"m7-l9":20,"m7-l10":18,"m8-l1":20,"m8-l2":20,"m8-l3":18,"m8-l4":18,"m8-l5":18,"m8-l6":18,"m8-l7":18,"m8-l8":18,"m8-l9":18,"m9-l1":20,"m9-l2":20,"m9-l3":20,"m9-l4":20,"m9-l5":18,"m9-l6":18}[id];}
+
     function validResult() {
      let d=request.resource.data;
      let total=lessonSize(lesson);

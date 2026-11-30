@@ -63,7 +63,7 @@ async function startCloud(){
   oralStop?.();oralStop=null;
   if(purge&&selected)purgeProfileCache(selected);
   if(active){active.wallet.blocked=true;active.wallet.saved=false;}
-  active?.dispose?.();active=null;mounted=false;detailId=null;window.SlovariumUI?.detail?.(null);queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};importData=null;
+  active?.dispose?.();active=null;mounted=false;detailId=null;window.SlovariumUI?.detail?.(null);queue={history:[],rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};importData=null;
   $('import-preview').hidden=true;$('import-file').value='';
   $('backup-export').disabled=true;closeEditors();
   profileListeners.forEach(stop=>stop());profileListeners=[];
@@ -88,7 +88,7 @@ async function startCloud(){
  }
  function repaint(){active?.repaint?.();window.SlovariumUI?.refreshHeader?.();}
  function persistQueue(){try{localStorage.setItem(queueKey,JSON.stringify({...queue,accessVersion:profileVersion}));queueDurable=true;}catch{queueDurable=false;status('Очередь не сохранена в браузере. Не закрывайте страницу до восстановления связи.');}}
- function queueCount(){return queue?queue.rewards.length+Object.keys(queue.results).length+Object.keys(queue.preparation||{}).length+(queue.review||[]).length+(queue.checkpoint||[]).length+(queue.study||[]).length+(queue.retakes||[]).length:0;}
+ function queueCount(){return queue?(queue.history||[]).length+queue.rewards.length+Object.keys(queue.results).length+Object.keys(queue.preparation||{}).length+(queue.review||[]).length+(queue.checkpoint||[]).length+(queue.study||[]).length+(queue.retakes||[]).length:0;}
  function syncStatus(){
   if(!active||active.wallet.blocked)return;
   active.wallet.saved=navigator.onLine&&queueCount()===0;
@@ -120,6 +120,10 @@ async function startCloud(){
     if(active!==owner)return;
     if(queue.results[lesson]===candidate)delete queue.results[lesson];persistQueue();
    }
+   while(queue.history?.length){
+    const event=queue.history[0];await saveLearningHistory(event,ownerFamily,ownerChild,expected);
+    if(active!==owner)return;queue.history.shift();persistQueue();
+   }
    for(const id of Object.keys(queue.preparation||{})){
     const mark=queue.preparation[id];
     await F.runTransaction(db,async tx=>{
@@ -142,6 +146,24 @@ async function startCloud(){
   finally{flushing=false;if(active&&(active!==owner||!failed&&queueCount()))void flush();}
  }
  const checkpointAPI=window.SlovariumCheckpoint;
+ const historyAPI=window.SlovariumHistory;
+ async function saveLearningHistory(event,ownerFamily,ownerChild,expected){
+  const ref=F.doc(db,'families',ownerFamily,'children',ownerChild,'learningHistory',event.id);
+  const metaRef=F.doc(db,'families',ownerFamily,'children',ownerChild,'historyMeta','current');
+  const uid=auth.currentUser.uid;
+  await F.runTransaction(db,async tx=>{
+   const profile=await tx.get(childRef(ownerFamily,ownerChild)),old=await tx.get(ref),meta=await tx.get(metaRef);
+   if(!profile.exists())throw Error('Профиль не найден');model.requireActive(profile.data(),expected);
+   if(old.exists()){
+    if(!historyAPI.same(old.data(),event,uid,expected))throw Error('Конфликт записи истории. Результат остаётся в очереди.');
+    return;
+   }
+   const {id,...data}=event;
+   tx.set(ref,{...data,uid,accessVersion:expected,confirmedAt:F.serverTimestamp()});
+   tx.set(metaRef,{version:1,firstCompletedAt:Math.min(event.completedAt,meta.exists()?meta.data().firstCompletedAt:event.completedAt),lastAttempt:id,updatedAt:F.serverTimestamp()});
+   tx.update(childRef(ownerFamily,ownerChild),{activity:true});
+  });
+ }
  const validCheckpointOp=o=>Boolean(checkpointAPI&&o&&typeof o.id==='string'&&/^[A-Za-z0-9-]{1,80}$/.test(o.id)&&(['finish','abort'].includes(o.type)||o.type==='start'&&checkpointAPI.validPlan(o.plan,o.module,core.courseEntries)||o.type==='answer'&&checkpointAPI.validOutcome(o.outcome)&&Number.isInteger(o.outcome.step)&&o.outcome.step>=0&&o.outcome.step<40&&['words','sentences'].includes(o.outcome.kind)&&core.courseEntries.some(e=>e.id===o.outcome.entry)));
  async function saveStudy(lesson,ownerFamily,ownerChild,expected){
   const m=core.courseLessons[lesson]?.module;if(!m)return;
@@ -249,7 +271,7 @@ async function startCloud(){
  function mountProfile(data){
   mounted=true;profileVersion=model.accessVersion(data);
   queueKey=`slovarium.pending:${auth.currentUser.uid}:${family}:${selected}${profileVersion?`:v${profileVersion}`:''}`;
-  queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};
+  queue={history:[],rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};
   try{
    const old=JSON.parse(localStorage.getItem(queueKey)||'null');
    if(old){
@@ -258,6 +280,7 @@ async function startCloud(){
     queue.retakes=role==='child'?(old.retakes||[]).filter(o=>window.SlovariumRecovery?.validOp(o)):[];
     if(role==='child'&&typeof old.retakeOpen==='string'&&old.retakeOpen&&!queue.retakes.some(o=>o.id===old.retakeOpen&&['finish','abort'].includes(o.type))&&window.SlovariumRecovery?.validOp({type:'abort',id:old.retakeOpen}))queue.retakes.push({type:'abort',id:old.retakeOpen});
     queue.results=role==='child'?cleanCourse({version:2,results:old.results}).results:{};
+    queue.history=role==='child'?(old.history||[]).filter(e=>historyAPI?.valid(e,core.courseLessons)):[];
     if(checkpointAPI){queue.checkpoint=(old.checkpoint||[]).filter(validCheckpointOp);queue.study=(old.study||[]).filter(id=>core.courseLessons[id]);queue.checkpointOpen=typeof old.checkpointOpen==='string'?old.checkpointOpen:'';if(queue.checkpointOpen&&!queue.checkpoint.some(o=>o.id===queue.checkpointOpen&&['finish','abort'].includes(o.type)))queue.checkpoint.push({type:'abort',id:queue.checkpointOpen});queue.checkpointOpen='';}
     if(reviewAPI)queue.review=(old.review||[]).filter(e=>reviewAPI.validEvent(e,core.courseEntries)&&(role==='child'?e.reason!=='oral':e.reason==='oral'));
     for(const [id,mark]of Object.entries(old.preparation||{}))if(validPreparation(id,mark))queue.preparation[id]={kind:mark.kind,entry:mark.entry,known:mark.known};
@@ -295,12 +318,17 @@ async function startCloud(){
    }};
   let owner;
   class OnlineProgress extends core.CourseProgress{
-   constructor(){super({getItem:()=>JSON.stringify({version:2,results:queue.results}),setItem(){}});this.cloudReady=true;}
+   constructor(){super({getItem:()=>JSON.stringify({version:2,results:queue.results}),setItem(){}});this.cloudReady=true;this.historySeen=new Set(queue.history.map(e=>e.id));}
    persist(){this.saved=true;/* Selection stays in this session; results have their own documents. */}
    record(id,level,score){
     if(role!=='child'||active!==owner||!active||active.wallet.blocked)return;
     const before=JSON.stringify(this.results[id]);super.record(id,level,score);
-    if(this.cloudReady&&JSON.stringify(this.results[id])!==before){queue.results[id]=JSON.parse(JSON.stringify(this.results[id]));persistQueue();syncStatus();void flush();}
+    let changed=this.cloudReady&&JSON.stringify(this.results[id])!==before;
+    if(changed)queue.results[id]=JSON.parse(JSON.stringify(this.results[id]));
+    const event=historyAPI?.capture(id,level,score,core.courseLessons);
+    if(event&&!this.historySeen.has(event.id)){this.historySeen.add(event.id);queue.history.push(event);changed=true;}
+    if(!changed)return;
+    persistQueue();syncStatus();void flush();
    }
   }
   const preparation={state:{},seen:false,listeners:new Set(),
@@ -426,7 +454,7 @@ async function startCloud(){
    });
    const cacheClean=purgeProfileCache(id);
    // All child-owned collections, including oral assessment history.
-   for(const name of ['results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy','oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
+   for(const name of ['learningHistory','historyMeta','results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy','oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
     while(true){
      const snap=await F.getDocsFromServer(F.query(F.collection(db,'families',ownerFamily,'children',id,name),F.limit(100)));
      if(!snap.docs.length)break;

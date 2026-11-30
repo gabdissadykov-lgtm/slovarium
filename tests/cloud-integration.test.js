@@ -37,6 +37,30 @@ test('paid hints: two devices, duplicate/lost acknowledgement, F5, offline, bala
  assert.equal(await fresh.active.wallet.buyHint(entry,'kk',4),false);
 });
 function storage(){const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),get length(){return map.size;},key:i=>[...map.keys()][i]??null,map};}
+test('learning history: worse repeats, repeated render, offline F5, lost ack and earlier completion metadata',async()=>{
+ const back=backend(),family='history-parent',child='history-child',uid='history-device',path=`families/${family}/children/${child}`;
+ back.docs.set(path,{name:'History',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
+ const first=await session(back,{uid,isAnonymous:true});
+ const game=new core.WordGame();game.start('m1-l1');game.phase='complete';game.firstTryCorrect=20;
+ first.active.progress.record('m1-l1','cards',game);await settle();
+ const history=()=>[...back.docs].filter(([p])=>p.startsWith(path+'/learningHistory/'));
+ assert.equal(history().length,1);const original=history()[0];
+ first.active.progress.record('m1-l1','cards',game);await settle();assert.equal(history().length,1);
+ first.context.navigator.onLine=false;game.start('m1-l1');game.phase='complete';game.firstTryCorrect=10;game.errors=10;
+ first.active.progress.record('m1-l1','cards',game);await settle();assert.equal(history().length,1);
+ const pending=JSON.parse([...first.local.map.values()].find(v=>v.includes('"history":[')));assert.equal(pending.history.length,1);
+ // An earlier offline completion must move the start marker back without changing an existing event.
+ const key=[...first.local.map.keys()].find(k=>k.startsWith('slovarium.pending:'));
+ pending.history[0].completedAt=original[1].completedAt-86400000;first.local.setItem(key,JSON.stringify(pending));
+ back.controls.onCommit=writes=>{if(writes.some(([ref])=>ref.path.includes('/learningHistory/'))){back.controls.loseNextAck=true;back.controls.onCommit=null;}};
+ const fresh=await session(back,{uid,isAnonymous:true},{local:first.local});await settle();assert.equal(history().length,2);
+ fresh.events.online();await settle();assert.equal(history().length,2);
+ assert.equal(JSON.parse(fresh.local.getItem(key)).history.length,0);
+ assert.deepEqual(back.docs.get(original[0]),original[1]);
+ assert.equal(back.docs.get(path+'/historyMeta/current').firstCompletedAt,pending.history[0].completedAt);
+ assert.equal(fresh.active.progress.results['m1-l1'].cards.firstTryCorrect,20);
+ assert.equal(back.docs.get(path).wallet.words.length,0);
+});
 function backend(){
  const docs=new Map(),listeners=[],controls={batch:0,failBatchAt:0,onQuery:null};let serial=Promise.resolve(),nextDoc=0;
  const snap=ref=>({id:ref.path.split('/').at(-1),ref,exists:()=>docs.has(ref.path),metadata:{fromCache:false,hasPendingWrites:false},data:()=>structuredClone(docs.get(ref.path))});
@@ -65,8 +89,9 @@ async function session(back,user,options={}){
   MutationObserver:class{observe(){}},
   document:{querySelectorAll:()=>[],getElementById:id=>elements[id],querySelector:()=>walletElement,createElement:()=>new Element()},
   __app:{initializeApp:()=>({})},__auth:A,__firestore:back.api};
- context.window={SlovariumOnline:true,SlovariumFirebaseConfig:{},SlovariumCloudModel:model,SlovariumCore:{...core,mount:x=>{mounted=x;x.repaint=()=>{};x.dispose=()=>{x.disposed=true;};context.window.SlovariumUI.setReady();context.window.SlovariumUI.open('learning');}},addEventListener:(k,fn)=>{const prior=events[k];events[k]=()=>{prior?.();fn();};},removeEventListener:()=>{},confirm:()=>true};
+ context.window={crypto:context.crypto,SlovariumOnline:true,SlovariumFirebaseConfig:{},SlovariumCloudModel:model,SlovariumCore:{...core,mount:x=>{mounted=x;x.repaint=()=>{};x.dispose=()=>{x.disposed=true;};context.window.SlovariumUI.setReady();context.window.SlovariumUI.open('learning');}},addEventListener:(k,fn)=>{const prior=events[k];events[k]=()=>{prior?.();fn();};},removeEventListener:()=>{},confirm:()=>true};
  const uiSource=fs.readFileSync('script.js','utf8');vm.runInNewContext(uiSource.slice(uiSource.indexOf('function initializeInterface()'),uiSource.indexOf('\nfunction mount(online='))+'\nwindow.SlovariumUI=initializeInterface();',context);
+ vm.runInNewContext(fs.readFileSync('learning-history.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('checkpoint.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('oral-check.js','utf8'),context);
@@ -142,6 +167,7 @@ test('deletion: rename and cancel preserve data; permanent delete cleans all pag
  const path=`families/${family}/children/${child}`,wallet=model.addReward(model.emptyWallet(),'words',core.courseEntries[0].id);
  back.docs.set(path,{name:'Алия',wallet,activity:true});back.docs.set(path+'/results/m1-l1',{signature:'test'});
  back.docs.set(path+'/preparation/words_m1-r001',{kind:'words',entry:'m1-r001',known:true,accessVersion:0});
+ back.docs.set(path+'/learningHistory/h-example',{version:1});back.docs.set(path+'/historyMeta/current',{version:1});
  for(let i=0;i<205;i++)back.docs.set(path+'/exchanges/'+i,{amount:1});
  back.docs.set('devices/'+uid,{family,child});back.docs.set(`families/${family}/imports/fingerprint`,{child,createdAt:'date'});
  const other={name:'Другой ребёнок',wallet:model.emptyWallet(),activity:false};back.docs.set(`families/${family}/children/other`,other);

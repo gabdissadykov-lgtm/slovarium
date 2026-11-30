@@ -4597,7 +4597,7 @@ function sentenceSignature(lesson) {
 class SentenceGame {
   constructor(tasks,random=Math.random,onReward=()=>{},onEvent=()=>{},short=false) {
     this.onEvent=onEvent;
-    this.onReward=onReward;this.random=random;this.index=0;this.firstTryCorrect=0;this.englishFirstTry=0;this.translationFirstTry=0;this.errors=0;this.independentTranslations=0;this.assistedTranslations=0;this.revealedTranslations=0;
+    this.onReward=onReward;this.random=random;this.index=0;this.firstTryCorrect=0;this.englishFirstTry=0;this.translationFirstTry=0;this.errors=0;this.cleanSentences=0;this.independentTranslations=0;this.assistedTranslations=0;this.revealedTranslations=0;
     // The quota is exact per run; retries reuse the already assigned language.
     const russian=short?Math.round(tasks.length*.2):2;
     const langs=shuffle(Array.from({length:tasks.length},(_,i)=>i<tasks.length-russian?'kk':'ru'),random);
@@ -4671,7 +4671,7 @@ class SentenceGame {
     }
     if(this.translationErrors===0&&!this.assisted) {this.translationFirstTry++;this.firstTryCorrect++;}
     if(this.assisted)this.assistedTranslations++;else this.independentTranslations++;
-    if(this.taskErrors===0 && this.translationErrors===0&&!this.assisted)this.onReward('sentences',this.task.id);
+    if(this.taskErrors===0 && this.translationErrors===0&&!this.assisted){this.cleanSentences++;this.onReward('sentences',this.task.id);}
     this.completedText=match;this.phase='translated';this.onEvent({kind:'sentences',entry:this.task.id,type:'complete',clean:this.taskErrors===0&&this.translationErrors===0&&!this.assisted});this.message='Верно!';
   }
   advance() {
