@@ -48,12 +48,12 @@ function mount({F,db,family,child,role,core,onError,onCompleted=()=>{},recovery=
   if(isParent&&['waiting','active'].includes(state.status))box.append(button('Отменить проверку',()=>{if(root.confirm('Отменить проверку? Частичная попытка не считается завершённой.'))void change('cancel');}));
  }
  async function act(fn){if(busy||!confirmed||!navigator.onLine)return;busy=true;message='';draw();try{await fn();}catch(e){message=e.code?.includes('permission-denied')?'Не удалось сохранить действие. Проверьте связь и попробуйте ещё раз.':e.message;onError(e,{operation:true});}finally{busy=false;draw();}}
- async function change(kind,grade){const expected=state?.step,id=state?.session;return act(()=>F.runTransaction(db,async tx=>{
+ async function change(kind,grade){const expected=state?.step,id=state?.session,completedAt=Date.now();return act(()=>F.runTransaction(db,async tx=>{
   const [pub,priv]=await Promise.all([tx.get(live),tx.get(ref(id))]);
   if(!pub.exists()||pub.data().session!==id||!priv.exists())throw Error('Проверка изменилась');
   let s={...priv.data(),id};
   if(s.step!==expected||!['waiting','active'].includes(s.status))throw Error('Задание уже изменилось');
-  if(kind==='grade')s=advance(s,expected,grade);
+  if(kind==='grade'){s=advance(s,expected,grade);if(s.status==='completed')s.completedAt=completedAt;}
   else if(kind==='start'){if(s.status!=='waiting'||!pub.data().ready)throw Error('Ребёнок ещё не готов');s.status='active';}
   else s.status='cancelled';
   tx.set(ref(id),s);tx.set(live,publicState(s));

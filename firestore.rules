@@ -158,6 +158,23 @@ service cloud.firestore {
     allow update: if false;
     allow delete: if parent(family) && deletingProfile(family,child);
    }
+   match /awardHistory/{id} {
+    function validAward() {
+     let e=request.resource.data;
+     let path=/databases/$(database)/documents/families/$(family)/children/$(child);
+     let old=get(path).data;let next=getAfter(path).data;
+     return e.keys().hasOnly(['version','kind','entry','completedAt','confirmedAt','accessVersion']) &&
+      e.version==1 && e.kind in ['words','sentences'] && known(e.entry) && id==e.kind+'_'+e.entry &&
+      e.accessVersion==generation(old) && allowed(old,entryModule(e.entry)) &&
+      e.completedAt is int && e.completedAt>0 && e.completedAt<253402300800000 && e.confirmedAt==request.time &&
+      !(e.entry in old.wallet[e.kind]) && e.entry in next.wallet[e.kind] &&
+      next.wallet[e.kind].size()==old.wallet[e.kind].size()+1 && next.activity==true;
+    }
+    allow read: if parent(family);
+    allow create: if ownChild(family,child) && activeAfter(family,child) && validAward();
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
    match /wordRetakes/{id} {
     function retakeStart() {
      let a=request.resource.data;let p=get(/databases/$(database)/documents/families/$(family)/children/$(child)).data;let r=recoveryState(p.wallet,a.entry);
@@ -343,7 +360,8 @@ service cloud.firestore {
     }
     function newCheckChange() {
      let o=resource.data;let n=request.resource.data;
-     return o.accessVersion==generation(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && n.diff(o).affectedKeys().hasOnly(['status','step','grades']) &&
+     return o.accessVersion==generation(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && n.diff(o).affectedKeys().hasOnly(['status','step','grades','completedAt']) &&
+      (!n.diff(o).affectedKeys().hasAny(['completedAt']) || (o.status=='active' && n.status=='completed' && n.completedAt is int && n.completedAt>0 && n.completedAt<253402300800000)) &&
       ((o.status in ['waiting','active'] && n.status=='cancelled' && n.step==o.step && n.grades==o.grades) ||
        (o.status=='waiting' && n.status=='active' && n.step==0 && n.grades==[]) ||
        (o.status=='active' && n.step==o.step+1 && n.step<=o.tasks.size() && n.grades.size()==o.grades.size()+1 && n.grades==o.grades.concat([n.grades[o.step]]) && n.grades[o.step] in [0,1] && n.status==(n.step==o.tasks.size()?'completed':'active')));

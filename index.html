@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Изучаем английский, казахский и русский по карточкам: девять тем, 829 записей и уроки по трём языкам.">
 <title>Словариум — три языка, один мир</title><link rel="stylesheet" href="styles.css"><script src="firebase-config.js" defer></script><script src="cloud-model.js" defer></script><script src="preparation.js" defer></script><script src="review.js" defer></script><script src="checkpoint.js" defer></script><script src="learning-history.js" defer></script><script src="script.js" defer></script><script src="recovery.js" defer></script>
-<script src="oral-check.js" defer></script><script src="cloud.js" defer></script>
+<script src="oral-check.js" defer></script><script src="monthly-report.js" defer></script><script src="cloud.js" defer></script>
 </head>
 <body>
 <header>
@@ -67,6 +67,17 @@
 <section id="participant-confirmation" class="participant-editor delete-confirmation" hidden aria-labelledby="participant-confirm-title"><h3 id="participant-confirm-title" tabindex="-1">Удалить ребёнка навсегда?</h3><p id="participant-confirm-text"></p><div id="participant-delete-identity" hidden><label for="participant-delete-name">Введите имя ребёнка для подтверждения</label><input id="participant-delete-name" maxlength="40" autocomplete="off" spellcheck="false"><p class="muted">Удаление необратимо. Введите имя точно как в профиле.</p></div><div class="builder-actions"><button id="participant-delete-next" class="danger-button" type="button">Продолжить удаление</button><button id="participant-cancel" class="secondary">Отмена</button><button id="participant-confirm" class="danger-button" hidden disabled>Удалить навсегда</button></div></section>
 <section id="profile-tools" hidden><h3 id="profile-name"></h3><form id="device-pair-form"><label for="device-input">Код с устройства ребёнка</label><div class="builder-actions"><input id="device-input" required autocomplete="off" spellcheck="false"><button type="submit" class="secondary">Подключить устройство</button></div></form><div id="linked-devices"></div>
 <p class="muted">Перенос прежнего прогресса возможен только в пустой профиль. Сначала сохраните копию из локальной версии.</p><label for="import-file">Открыть резервную копию</label><input id="import-file" type="file" accept=".json,application/json"><div id="import-preview" hidden><p id="import-summary"></p><div class="builder-actions"><button id="import-confirm" class="primary">Перенести в этот профиль</button><button id="import-cancel" class="secondary">Отмена</button></div></div></section><section id="child-preparation-summary" class="wallet" hidden></section><section id="child-review-summary" class="wallet" hidden></section><section id="child-checkpoint-summary" class="wallet" hidden></section><div id="child-profile-content"></div>
+</section>
+<section id="monthly-view" class="app-view" hidden aria-labelledby="monthly-title">
+<div class="view-heading"><button class="text-button" type="button" data-view="child-profile-view">← В профиль ребёнка</button><h1 id="monthly-title" tabindex="-1">Прогресс за месяц</h1></div>
+<p id="monthly-child-name" class="monthly-child-name"></p>
+<div class="monthly-controls"><div><label for="monthly-month">Месяц</label><input id="monthly-month" type="month" required></div><button id="monthly-refresh" class="secondary" type="button">Обновить</button><button class="text-button" type="button" data-view="settings-view">Выбрать ребёнка</button></div>
+<p id="monthly-status" role="status" aria-live="polite"></p><p id="monthly-period-note" class="hint"></p>
+<dl id="monthly-metrics" class="monthly-metrics"></dl>
+<p id="monthly-history-note" class="muted"></p>
+<p class="muted">Учтены подтверждённые сервером события. Результаты, которые ещё отправляются с устройства ребёнка, появятся после синхронизации и обновления отчёта.</p>
+<p class="muted">Старые награды и очные проверки без даты не включены. Дни занятий считаются по завершённым обычным урокам. Подготовка, повторение и итог модуля не увеличивают число уроков. Восстановления наград и бонусы не входят в первые награды.</p>
+<p class="muted">Все даты — по времени Казахстана (UTC+5). Неверные часы устройства могут повлиять на месяц. Отчёт не изменяет баланс и результаты обучения.</p>
 </section>
 <section id="wallet-view" class="app-view" hidden aria-labelledby="wallet-view-title">
 <div class="view-heading"><button class="text-button" data-return>← Назад</button><h1 id="wallet-view-title" tabindex="-1">Мои $lovari</h1></div>

@@ -37,6 +37,55 @@ test('paid hints: two devices, duplicate/lost acknowledgement, F5, offline, bala
  assert.equal(await fresh.active.wallet.buyHint(entry,'kk',4),false);
 });
 function storage(){const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),get length(){return map.size;},key:i=>[...map.keys()][i]??null,map};}
+test('monthly report: parent selected child, period queries, stale cache, error without false zero, F5 and delayed response isolation',async()=>{
+ const back=backend(),family='monthly-parent',path=`families/${family}/children/one`,date=Date.parse('2025-02-01T20:00:00Z');
+ back.docs.set(path,{name:'Әлия',wallet:model.emptyWallet(),activity:false});back.docs.set(`families/${family}/children/two`,{name:'Дана',wallet:model.emptyWallet(),activity:false});
+ for(const [id,correct]of [['a',20],['b',5]])back.docs.set(path+'/learningHistory/'+id,{version:1,lesson:'m1-l1',module:1,level:'cards',correct,total:20,completedAt:date});
+ back.docs.set(path+'/historyMeta/current',{version:1,firstCompletedAt:date});
+ back.docs.set(path+'/awardHistory/words_m1-r001',{version:1,kind:'words',entry:'m1-r001',completedAt:date});
+ back.docs.set(path+'/checks/old',{createdAt:'2025-02-01',status:'completed',reviewVersion:0,grades:[],topic:'old'});
+ back.docs.set(path+'/checks/new',{createdAt:'2025-02-01',status:'completed',completedAt:date,reviewVersion:0,grades:[],topic:'new'});
+ const parent=await session(back,{uid:family,isAnonymous:false});await openChild(parent,'Әлия');
+ buttonIn(parent.elements['child-profile-actions'],'Прогресс за месяц').click();await settle();
+ assert.equal(parent.elements['monthly-view'].hidden,false);assert.equal(parent.elements['monthly-child-name'].textContent,'Әлия');
+ const requests=[];back.controls.onQuery=ref=>requests.push(ref);
+ parent.elements['monthly-month'].value='2025-02';parent.elements['monthly-month'].onchange();await settle();
+ const counts=()=>parent.elements['monthly-metrics'].children.map(c=>c.children[1].textContent);
+ assert.deepEqual(counts(),['1','2','0','1','0','1','0','1']);
+ assert.ok(requests.every(r=>r.filters?.length===2&&r.filters[0].op==='>='&&r.filters[1].op==='<'));
+ assert.match(parent.elements['monthly-history-note'].textContent,/02.02.2025/);
+ back.controls.onQuery=()=>{throw Error('offline');};parent.elements['monthly-refresh'].onclick();await settle();
+ assert.match(parent.elements['monthly-status'].textContent,/снимок/);assert.equal(counts()[1],'2');
+ parent.elements['monthly-month'].value='2025-01';parent.elements['monthly-month'].onchange();await settle();
+ assert.equal(counts().length,0);assert.match(parent.elements['monthly-status'].textContent,/неизвестен/);
+ back.controls.onQuery=null;
+ const fresh=await session(back,{uid:family,isAnonymous:false},{session:parent.sessionStore});await openChild(fresh,'Әлия');
+ buttonIn(fresh.elements['child-profile-actions'],'Прогресс за месяц').click();await settle();assert.equal(fresh.elements['monthly-month'].value,'2025-01');
+ assert.equal(fresh.elements['monthly-metrics'].children[0].children[1].textContent,'0');
+ let release;const delayed=new Promise(resolve=>release=resolve);
+ back.controls.onQuery=ref=>ref.path.endsWith('/learningHistory')&&ref.filters?.[0].value===Date.parse('2025-01-31T19:00:00Z')?delayed:undefined;
+ fresh.elements['monthly-month'].value='2025-02';fresh.elements['monthly-month'].onchange();await settle();
+ fresh.elements['monthly-month'].value='2025-03';fresh.elements['monthly-month'].onchange();await settle();
+ release();await settle();assert.equal(fresh.elements['monthly-month'].value,'2025-03');assert.equal(fresh.elements['monthly-metrics'].children[1].children[1].textContent,'0');
+ const delayedAgain=new Promise(resolve=>release=resolve);back.controls.onQuery=ref=>ref.path.startsWith(path+'/learningHistory')?delayedAgain:undefined;
+ fresh.elements['monthly-month'].value='2025-02';fresh.elements['monthly-month'].onchange();await settle();
+ fresh.context.window.SlovariumUI.open('settings-view');await openChild(fresh,'Дана');buttonIn(fresh.elements['child-profile-actions'],'Прогресс за месяц').click();await settle();
+ release();await settle();assert.equal(fresh.elements['monthly-child-name'].textContent,'Дана');assert.equal(fresh.elements['monthly-metrics'].children[1].children[1].textContent,'0');
+});
+test('dated first awards: duplicate/lost acknowledgement and offline F5 never duplicate or backdate old rewards',async()=>{
+ const back=backend(),family='award-parent',child='kid',uid='award-device',path=`families/${family}/children/${child}`;
+ back.docs.set(path,{name:'Awards',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
+ const kid=await session(back,{uid,isAnonymous:true});back.controls.loseNextAck=true;kid.active.wallet.reward('words','m1-r001');await settle();
+ const event=structuredClone(back.docs.get(path+'/awardHistory/words_m1-r001'));assert.ok(event.completedAt);
+ kid.events.online();await settle();kid.active.wallet.reward('words','m1-r001');await settle();
+ assert.deepEqual(back.docs.get(path+'/awardHistory/words_m1-r001'),event);
+ kid.context.navigator.onLine=false;kid.active.wallet.reward('sentences','m1-r002');await settle();
+ const key=[...kid.local.map.keys()].find(k=>k.startsWith('slovarium.pending:')),queued=JSON.parse(kid.local.getItem(key));const stamp=queued.rewards[0].completedAt;
+ const fresh=await session(back,{uid,isAnonymous:true},{local:kid.local});await settle();assert.equal(back.docs.get(path+'/awardHistory/sentences_m1-r002').completedAt,stamp);
+ fresh.context.navigator.onLine=false;fresh.active.wallet.reward('words','m1-r003');await settle();
+ const old=JSON.parse(fresh.local.getItem(key));delete old.rewards[0].completedAt;fresh.local.setItem(key,JSON.stringify(old));
+ await session(back,{uid,isAnonymous:true},{local:fresh.local});await settle();assert.ok(back.docs.get(path).wallet.words.includes('m1-r003'));assert.equal(back.docs.has(path+'/awardHistory/words_m1-r003'),false);
+});
 test('learning history: worse repeats, repeated render, offline F5, lost ack and earlier completion metadata',async()=>{
  const back=backend(),family='history-parent',child='history-child',uid='history-device',path=`families/${family}/children/${child}`;
  back.docs.set(path,{name:'History',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
@@ -64,11 +113,11 @@ test('learning history: worse repeats, repeated render, offline F5, lost ack and
 function backend(){
  const docs=new Map(),listeners=[],controls={batch:0,failBatchAt:0,onQuery:null};let serial=Promise.resolve(),nextDoc=0;
  const snap=ref=>({id:ref.path.split('/').at(-1),ref,exists:()=>docs.has(ref.path),metadata:{fromCache:false,hasPendingWrites:false},data:()=>structuredClone(docs.get(ref.path))});
- const get=(ref)=>ref.type==='collection'?{docs:[...docs.keys()].filter(k=>k.startsWith(ref.path+'/')&&k.split('/').length===ref.path.split('/').length+1).map(path=>snap({path})).filter(d=>!ref.filters||ref.filters.every(f=>d.data()[f.field]===f.value)).slice(0,ref.max??Infinity)}:snap(ref);
+ const get=(ref)=>ref.type==='collection'?{docs:[...docs.keys()].filter(k=>k.startsWith(ref.path+'/')&&k.split('/').length===ref.path.split('/').length+1).map(path=>snap({path})).filter(d=>!ref.filters||ref.filters.every(f=>f.op==='>='?d.data()[f.field]>=f.value:f.op==='<'?d.data()[f.field]<f.value:d.data()[f.field]===f.value)).slice(0,ref.max??Infinity)}:snap(ref);
  const notify=()=>listeners.slice().forEach(l=>queueMicrotask(()=>{if(listeners.includes(l))l.fn(get(l.ref));}));
- const api={getFirestore:()=>({}),doc:(_, ...path)=>{const p=_.path?_.path+'/'+(path[0]||'session-'+(++nextDoc)):path.join('/');return {type:'doc',path:p,id:p.split('/').at(-1)};},collection:(_, ...path)=>({type:'collection',path:path.join('/')}),where:(field,op,value)=>({field,value}),limit:max=>({max}),query:(ref,...filters)=>({...ref,filters:filters.filter(f=>f.field),max:filters.find(f=>f.max)?.max}),
+ const api={getFirestore:()=>({}),doc:(_, ...path)=>{const p=_.path?_.path+'/'+(path[0]||'session-'+(++nextDoc)):path.join('/');return {type:'doc',path:p,id:p.split('/').at(-1)};},collection:(_, ...path)=>({type:'collection',path:path.join('/')}),where:(field,op,value)=>({field,op,value}),limit:max=>({max}),query:(ref,...filters)=>({...ref,filters:filters.filter(f=>f.field),max:filters.find(f=>f.max)?.max}),
   async getDocFromServer(ref){return get(ref);},
-  async getDocsFromServer(ref){const result=get(ref);controls.onQuery?.(ref,result);return result;},
+  async getDocsFromServer(ref){const result=get(ref);await controls.onQuery?.(ref,result);return result;},
   writeBatch(){const refs=[];return {delete:ref=>refs.push(ref),async commit(){controls.batch++;if(controls.batch===controls.failBatchAt)throw Object.assign(Error('Сбой сети'),{code:'unavailable'});for(const ref of refs)docs.delete(ref.path);notify();}};},
   serverTimestamp:()=>({server:true}),Timestamp:{fromDate:d=>d.toISOString()},
   onSnapshot(ref,options,callback){const fn=typeof options==='function'?options:callback;const l={ref,fn};listeners.push(l);queueMicrotask(()=>fn(get(ref)));return ()=>listeners.splice(listeners.indexOf(l),1);},
@@ -90,8 +139,10 @@ async function session(back,user,options={}){
   document:{querySelectorAll:()=>[],getElementById:id=>elements[id],querySelector:()=>walletElement,createElement:()=>new Element()},
   __app:{initializeApp:()=>({})},__auth:A,__firestore:back.api};
  context.window={crypto:context.crypto,SlovariumOnline:true,SlovariumFirebaseConfig:{},SlovariumCloudModel:model,SlovariumCore:{...core,mount:x=>{mounted=x;x.repaint=()=>{};x.dispose=()=>{x.disposed=true;};context.window.SlovariumUI.setReady();context.window.SlovariumUI.open('learning');}},addEventListener:(k,fn)=>{const prior=events[k];events[k]=()=>{prior?.();fn();};},removeEventListener:()=>{},confirm:()=>true};
+ context.window.document=context.document;
  const uiSource=fs.readFileSync('script.js','utf8');vm.runInNewContext(uiSource.slice(uiSource.indexOf('function initializeInterface()'),uiSource.indexOf('\nfunction mount(online='))+'\nwindow.SlovariumUI=initializeInterface();',context);
  vm.runInNewContext(fs.readFileSync('learning-history.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('monthly-report.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('checkpoint.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('oral-check.js','utf8'),context);
@@ -168,6 +219,7 @@ test('deletion: rename and cancel preserve data; permanent delete cleans all pag
  back.docs.set(path,{name:'Алия',wallet,activity:true});back.docs.set(path+'/results/m1-l1',{signature:'test'});
  back.docs.set(path+'/preparation/words_m1-r001',{kind:'words',entry:'m1-r001',known:true,accessVersion:0});
  back.docs.set(path+'/learningHistory/h-example',{version:1});back.docs.set(path+'/historyMeta/current',{version:1});
+ back.docs.set(path+'/awardHistory/words_m1-r001',{version:1});
  for(let i=0;i<205;i++)back.docs.set(path+'/exchanges/'+i,{amount:1});
  back.docs.set('devices/'+uid,{family,child});back.docs.set(`families/${family}/imports/fingerprint`,{child,createdAt:'date'});
  const other={name:'Другой ребёнок',wallet:model.emptyWallet(),activity:false};back.docs.set(`families/${family}/children/other`,other);
@@ -266,7 +318,7 @@ test('oral: two independent sessions, invitation, readiness, duplicate grade, F5
  parent.context.navigator.onLine=false;parent.events.offline();await click(parent,'Подтвердил');assert.equal(state().step,2);
  parent.context.navigator.onLine=true;parent.events.online();await settle();
  for(let i=2;i<10;i++)await click(parent,i===2?'Не подтвердил':'Подтвердил');
- assert.equal(state().status,'completed');const saved=[...back.docs.entries()].find(([p])=>p.includes('/checks/'))[1];assert.equal(saved.grades.length,10);
+ assert.equal(state().status,'completed');const saved=[...back.docs.entries()].find(([p])=>p.includes('/checks/'))[1];assert.equal(saved.grades.length,10);assert.ok(Number.isSafeInteger(saved.completedAt));
  const difficult=saved.tasks[2].entry,reviewPath=`families/${family}/children/${child}/review/words_${difficult}`;assert.ok(back.docs.has(reviewPath));assert.equal(back.docs.get(reviewPath).reasons[0],'oral');assert.equal(back.docs.get(reviewPath).failures,1);
  assert.ok(e['check-report'].children.some(e=>e.textContent==='Не подтвердил: 1'));
  assert.equal(back.docs.get(`families/${family}/children/${child}`).wallet.returned,0);assert.equal(back.docs.get(`families/${family}/children/${child}`).wallet.words.length,0);

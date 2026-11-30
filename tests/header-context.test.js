@@ -20,8 +20,10 @@ test('parent reviews child details without learning; child retains learning navi
  ui.detail({name:'Әлия',balance:10,available:true});ui.open('learning');ui.profile('Әлия');assert.equal(get('learning').hidden,true);assert.equal(get('child-profile-view').hidden,false);
  assert.equal(get('profile-button').textContent,'Әлия');assert.equal(get('header-balance').hidden,false);
  ui.open('progress-view');assert.equal(get('profile-button').textContent,'Әлия');
+ ui.open('monthly-view');assert.equal(get('monthly-view').hidden,false);assert.equal(get('profile-button').textContent,'Әлия');
  ui.open('wallet-view');assert.equal(get('header-balance').hidden,false);
  ui.open('welcome');assert.equal(get('profile-button').textContent,'Гани');assert.equal(get('header-balance').hidden,true);
  ui.parent(null);ui.profile('Әлия');ui.open('learning');assert.equal(get('learning').hidden,false);assert.equal(get('app-nav').hidden,false);
+ ui.open('monthly-view');assert.equal(get('monthly-view').hidden,true);assert.equal(get('learning').hidden,false);
  assert.equal(get('profile-button').textContent,'Әлия');assert.equal(get('header-balance').hidden,false);assert.equal(get('parent-cabinet-return').hidden,true);
 });

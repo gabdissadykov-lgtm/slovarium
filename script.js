@@ -4829,7 +4829,7 @@ function topicIllustration(id) {
 
 // View navigation never changes the active exercise or writes learning data.
 function initializeInterface() {
-  const $=id=>document.getElementById(id),views=['welcome','learning','progress-view','wallet-view','settings-view','child-profile-view'];
+  const $=id=>document.getElementById(id),views=['welcome','learning','progress-view','wallet-view','settings-view','child-profile-view','monthly-view'];
   let current=null,returnView='learning',opener=null,ready=false,authenticated=false,parentName=null,childName='Локально',detail=null,viewChanged=()=>{},topics=()=>{};
   function renderHeader(){
     const cabinet=Boolean(parentName)&&['settings-view','welcome'].includes(current);
@@ -4844,6 +4844,7 @@ function initializeInterface() {
     if(parentName&&view==='learning')view=detail?'child-profile-view':'settings-view';
     if(!views.includes(view)||(!ready&&!['settings-view','welcome','child-profile-view'].includes(view)))return;
     if(view==='child-profile-view'&&(!parentName||!detail))return;
+    if(view==='monthly-view'&&(!parentName||!detail?.available))return;
     if(current===view){viewChanged(view);renderHeader();return;}
     if(view!=='learning'&&current==='learning'){returnView=current;opener=trigger||document.activeElement;}
     if(view==='learning')returnView='learning';
@@ -4864,7 +4865,7 @@ function initializeInterface() {
     for(const button of document.querySelectorAll('[data-view]')) {
       if(button.dataset.view===view)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     }
-    const heading=view==='welcome'?$('welcome-title'):view==='learning'?($('home').hidden?$('topic'):$('home-title')):$(view==='progress-view'?'progress-title':view==='wallet-view'?'wallet-view-title':view==='child-profile-view'?'child-profile-title':'settings-title');
+    const heading=view==='welcome'?$('welcome-title'):view==='learning'?($('home').hidden?$('topic'):$('home-title')):$(view==='progress-view'?'progress-title':view==='wallet-view'?'wallet-view-title':view==='child-profile-view'?'child-profile-title':view==='monthly-view'?'monthly-title':'settings-title');
     heading.setAttribute('tabindex','-1');heading.focus();
   }
   for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{

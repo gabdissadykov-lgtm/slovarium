@@ -109,7 +109,10 @@ async function startCloud(){
      const ref=childRef(ownerFamily,ownerChild),snap=await tx.get(ref);if(!snap.exists())throw Error('Профиль не найден');
      model.requireActive(snap.data(),expected);
      const w=snap.data().wallet,next=model.addReward(w,item.kind,item.id);
-     if(next!==w)tx.update(ref,{wallet:next,activity:true});
+     if(next!==w){
+      tx.update(ref,{wallet:next,activity:true});
+      if(Number.isSafeInteger(item.completedAt)&&item.completedAt>0)tx.set(F.doc(db,'families',ownerFamily,'children',ownerChild,'awardHistory',item.kind+'_'+item.id),{version:1,kind:item.kind,entry:item.id,completedAt:item.completedAt,confirmedAt:F.serverTimestamp(),accessVersion:expected});
+     }
     });
     if(active!==owner)return;queue.rewards.shift();persistQueue();
    }
@@ -214,7 +217,7 @@ async function startCloud(){
   const known=kind==='words'?core.courseEntries:core.assemblyTasks;
   if(!['words','sentences'].includes(kind)||!known.some(t=>t.id===id))return;
   if(active.wallet.state[kind].includes(id)){active.wallet.message=kind==='words'?'Отлично! Ты помнишь это слово':'Отлично! Ты помнишь это предложение';repaint();return;}
-  if(!queue.rewards.some(r=>r.kind===kind&&r.id===id))queue.rewards.push({kind,id});
+  if(!queue.rewards.some(r=>r.kind===kind&&r.id===id))queue.rewards.push({kind,id,completedAt:Date.now()});
   active.wallet.message='Награда ожидает сохранения';persistQueue();syncStatus();void flush();
  }
  function choose(id,deviceVersion=0,restoreOnly=false){
@@ -363,6 +366,10 @@ async function startCloud(){
    markStudy(id,result){const stamp=id+'_'+Boolean(result.cards)+'_'+Boolean(result.sentences);if(this.studySent.has(stamp)||!core.courseLessons[id]||!result.cards&&!result.sentences)return;this.studySent.add(stamp);if(!queue.study.includes(id))queue.study.push(id);persistQueue();void flush();}
   }:null;
   const progress=new OnlineProgress();active={wallet,progress,preparation,review,checkpoint,role,userUid:auth.currentUser.uid};owner=active;
+  if(role==='parent'&&window.SlovariumMonthly){
+   owner.monthly=window.SlovariumMonthly.mount({F,db,family,child:selected,core,storage:sessionStorage,isCurrent:()=>active===owner&&!wallet.blocked&&auth.currentUser?.uid===owner.userUid,getName:()=>children.find(c=>c.id===selected)?.name||data.name});
+   profileListeners.push(()=>owner.monthly.stop());
+  }
   if(window.SlovariumRecovery){
    active.recovery=window.SlovariumRecovery.service({F,db,family,child:selected,role,core,model,wallet,review,progress,expected:profileVersion,isCurrent:()=>active===owner&&!wallet.blocked,setOpen:id=>{queue.retakeOpen=id;persistQueue();},enqueue:op=>{if(active!==owner||!window.SlovariumRecovery.validOp(op))return;queue.retakes.push(op);persistQueue();syncStatus();void flush();},onError:fail,onChange:repaint});
    profileListeners.push(()=>owner.recovery.stop());
@@ -414,6 +421,7 @@ async function startCloud(){
   for(const text of [`Выучено слов: ${child.wallet.words.length}`,`Освоено предложений: ${child.wallet.sentences.length}`,`Баланс: ${model.balance(child.wallet)} $lovari`,`Всего заработано: ${model.earned(child.wallet)} $lovari`]){const p=document.createElement('p');p.textContent=text;$('child-profile-summary').append(p);}
   const actions=$('child-profile-actions'),live=model.isActive(child)&&selected===child.id&&Boolean(active);
   if(live){
+   actions.append(participantButton('Прогресс за месяц',()=>window.SlovariumUI?.open('monthly-view')));
    actions.append(participantButton('Прогресс',()=>window.SlovariumUI?.open('progress-view')));
    actions.append(participantButton('Кошелёк и обмен',()=>window.SlovariumUI?.open('wallet-view')));
    actions.append(participantButton('Проверить знания',()=>{$('oral-check').scrollIntoView({behavior:'smooth'});}));
@@ -454,7 +462,7 @@ async function startCloud(){
    });
    const cacheClean=purgeProfileCache(id);
    // All child-owned collections, including oral assessment history.
-   for(const name of ['learningHistory','historyMeta','results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy','oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
+   for(const name of ['awardHistory','learningHistory','historyMeta','results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy','oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
     while(true){
      const snap=await F.getDocsFromServer(F.query(F.collection(db,'families',ownerFamily,'children',id,name),F.limit(100)));
      if(!snap.docs.length)break;
@@ -512,6 +520,7 @@ async function startCloud(){
   try{await (parent?A.signInWithPopup(auth,new A.GoogleAuthProvider()):A.signInAnonymously(auth));}catch(e){fail(e);}finally{loginBusy=false;window.SlovariumUI?.loginReady(true);}
  }
  window.SlovariumUI?.onView?.(view=>{
+  if(view==='monthly-view'&&role==='parent')active?.monthly?.open();else active?.monthly?.close();
   if(role==='parent'&&(view==='settings-view'||view==='welcome')){detailId=null;closeEditors();window.SlovariumUI?.detail?.(null);$('profile-tools').hidden=true;$('child-preparation-summary').hidden=true;$('child-review-summary').hidden=true;$('child-checkpoint-summary').hidden=true;$('oral-check').hidden=true;$('backup-tools').hidden=true;}
  });
  $('profile-cabinet-return').onclick=()=>{detailId=null;closeEditors();window.SlovariumUI?.detail?.(null);$('profile-tools').hidden=true;$('child-preparation-summary').hidden=true;$('child-review-summary').hidden=true;$('child-checkpoint-summary').hidden=true;$('oral-check').hidden=true;$('backup-tools').hidden=true;window.SlovariumUI?.open('settings-view');};

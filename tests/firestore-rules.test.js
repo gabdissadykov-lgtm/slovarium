@@ -82,7 +82,20 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  // Hint payments are append-only wallet operations with fixed price and nonnegative balance.
  const hintModel=require('../cloud-model.js');
  let hw=hintModel.addReward(hintModel.emptyWallet(),'words','m1-r001');
- ok(await write(freshProfile,{wallet:hw,activity:true},freshKid,true));
+ const ap=freshProfile+'/awardHistory/words_m1-r001',award={version:1,kind:'words',entry:'m1-r001',completedAt:1796070000000,accessVersion:0};
+ const aw=event=>hwrite(ap,event,'confirmedAt');
+ denied(await hc([aw(award)],freshKid));
+ denied(await hc([aw(award),hwrite(freshProfile,{wallet:hw,activity:true},null,true)],owner));
+ denied(await hc([aw({...award,accessVersion:1}),hwrite(freshProfile,{wallet:hw,activity:true},null,true)],freshKid));
+ denied(await hc([aw({...award,kind:'bonus'}),hwrite(freshProfile,{wallet:hw,activity:true},null,true)],freshKid));
+ ok(await hc([aw(award),hwrite(freshProfile,{wallet:hw,activity:true},null,true)],freshKid));
+ ok(await read(ap,owner));denied(await read(ap,freshKid));denied(await read(ap,stranger));
+ const monthlyQuery=user=>request('/'+freshProfile+':runQuery','POST',{structuredQuery:{from:[{collectionId:'awardHistory'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'completedAt'},op:'GREATER_THAN_OR_EQUAL',value:value(1796060000000)}},{fieldFilter:{field:{fieldPath:'completedAt'},op:'LESS_THAN',value:value(1796080000000)}}]}}}},user);
+ const rangeResult=await monthlyQuery(owner);ok(rangeResult);assert.equal(JSON.parse(rangeResult.text).filter(r=>r.document).length,1);
+ denied(await monthlyQuery(freshKid));denied(await monthlyQuery(stranger));
+ denied(await read(freshProfile+'/awardHistory',freshKid));denied(await hc([aw(award)],freshKid));
+ denied(await request('/'+ap,'DELETE',null,owner));
+ denied(await hc([hwrite(freshProfile+'/awardHistory/sentences_m1-r001',{...award,kind:'sentences'},'confirmedAt')],freshKid));
  const paid=hintModel.buyHint(hw,'m1-r001','kk',1);
  denied(await write(freshProfile,{wallet:{...paid,spent:0},activity:true},freshKid,true));
  denied(await write(freshProfile,{wallet:paid,activity:true},kid,true));
@@ -165,9 +178,11 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  const oc=await oralCreate('recovery-check');
  denied(await write(rp+'/checks/recovery-check',{tasks:[]},owner,true));
  denied(await write(rp+'/checks/recovery-check',{status:'completed',step:2,grades:[0,1]},owner,true));
+ denied(await write(rp+'/checks/recovery-check',{completedAt:1796070000000},owner,true));
  ok(await write(rp+'/checks/recovery-check',{status:'active'},owner,true));
  ok(await write(rp+'/checks/recovery-check',{step:1,grades:[0]},owner,true));
- ok(await write(rp+'/checks/recovery-check',{status:'completed',step:2,grades:[0,1]},owner,true));oc.c={...oc.c,status:'completed',step:2,grades:[0,1]};
+ ok(await write(rp+'/checks/recovery-check',{status:'completed',step:2,grades:[0,1],completedAt:1796070000000},owner,true));oc.c={...oc.c,status:'completed',step:2,grades:[0,1],completedAt:1796070000000};
+ denied(await write(rp+'/checks/recovery-check',{completedAt:1796070000001},owner,true));
  denied(await write(rp+'/checks/recovery-check',{grades:[0,0]},owner,true));
  const evId='a_recovery-check_'+entry;
  const er={type:'assess',source:'recovery-check',entry,generation:0,returned:10,restored:0,accessVersion:0};
@@ -264,6 +279,7 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  ok(await reviewWrite(reviewEvent(checkId,'bad','oral','',0),owner));assert.equal(rs.successes.length,0);
  ok(await write(freshProfile,{archived:true,accessVersion:1},owner,true));denied(await read(reviewPath,freshKid));denied(await reviewWrite(reviewEvent('revoked')));
  ok(await write(freshProfile,{deleting:true,archived:true,accessVersion:2},owner,true));
+ ok(await request('/'+ap,'DELETE',null,owner));
  denied(await request('/'+eventPath,'DELETE',null,stranger));ok(await request('/'+eventPath,'DELETE',null,owner));ok(await request('/'+reviewPath,'DELETE',null,owner));
  // Self-assessment is isolated, typed, versioned and cannot change rewards/results.
  const markPath=profile+'/preparation/words_m1-r001';
