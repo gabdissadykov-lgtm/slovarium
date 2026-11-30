@@ -19,7 +19,8 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  // Clean only this named demo database. This endpoint never contacts production.
  const cleared=await fetch(`http://${host}/emulator/v1/projects/${project}/databases/(default)/documents`,{method:'DELETE'});assert.ok(cleared.ok);
  const wallet={version:1,words:[],sentences:[],exchanges:[]};
- ok(await write(profile,{name:'Әлия',wallet,activity:false},owner));
+ const checkpointAccess={version:1,legacy:false,unlocked:1,lastAttempt:''};
+ ok(await write(profile,{name:'Әлия',wallet,checkpointAccess,activity:false},owner));
  denied(await write(`families/${parent}/children/invalid`,{name:'X',wallet,activity:false,archived:true,accessVersion:1},owner));
  ok(await write(devicePath,{family:'',child:''},kid));
  ok(await write(devicePath,{family:parent,child},owner,true)); // Legacy generation zero.
@@ -30,7 +31,7 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  const freshUid='new-anonymous-device-123456789',freshKid={uid:freshUid,provider:'anonymous'},freshProfile=`families/${parent}/children/atomic-child`;
  ok(await write('devices/'+freshUid,{family:'',child:''},freshKid));
  const createAndPair=(profilePath,uid,user)=>request(':commit','POST',{writes:[
-  {update:{name:`projects/${project}/databases/(default)/documents/${profilePath}`,fields:fields({name:'Әлия',wallet,activity:false,archived:false,accessVersion:0})},currentDocument:{exists:false}},
+  {update:{name:`projects/${project}/databases/(default)/documents/${profilePath}`,fields:fields({name:'Әлия',wallet,checkpointAccess,activity:false,archived:false,accessVersion:0})},currentDocument:{exists:false}},
   {update:{name:`projects/${project}/databases/(default)/documents/devices/${uid}`,fields:fields({family:parent,child:profilePath.split('/').at(-1),accessVersion:0})},currentDocument:{exists:true}}
  ]},user);
  denied(await createAndPair(freshProfile,freshUid,kid));
@@ -68,6 +69,52 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  ok(await write(freshProfile,{wallet:legacyHint},owner,true));
  denied(await write(freshProfile,{wallet:hintModel.migrateWallet(legacyHint),activity:true},freshKid,true));
  ok(await write(freshProfile,{wallet:hintModel.migrateWallet(legacyHint)},owner,true));
+ // 020: every answer and final bonus/access must be atomic and immutable.
+ const C=require('../checkpoint.js'),core=require('../script.js'),M=require('../cloud-model.js');
+ const cp=`families/${parent}/children/checkpoint-child`,cu='checkpoint-device',ck={uid:cu,provider:'anonymous'};
+ ok(await write(cp,{name:'Checkpoint',wallet,checkpointAccess,activity:false},owner));
+ denied(await write(`families/${parent}/children/bypass-old-client`,{name:'Bypass',wallet,activity:false},owner));
+ ok(await write('devices/'+cu,{family:'',child:''},ck));ok(await write('devices/'+cu,{family:parent,child:'checkpoint-child',accessVersion:0},owner));
+ const cw=(path,data,mask,timed=true)=>({update:{name:`projects/${project}/databases/(default)/documents/${path}`,fields:fields(data)},...(mask?{updateMask:{fieldPaths:Object.keys(data)}}:{}),...(timed?{updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}:{})});
+ const cb=(writes,user=ck)=>request(':commit','POST',{writes},user);
+ let a=C.begin(1,C.makePlan(1,core.courseEntries,{})),aid='attempt-one';
+ const ad=x=>({...x,accessVersion:0});
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad(a))])); // ordinary lessons required
+ denied(await write(cp,{checkpointAccess:{...checkpointAccess,unlocked:9}},owner,true));
+ denied(await write(cp,{wallet:M.checkpointBonus(wallet,1,aid),activity:true},ck,true));
+ denied(await write(cp,{wallet:M.addReward(wallet,'words','m2-r091'),activity:true},ck,true));
+ let study={words:[],sentences:[]};
+ for(const l of Object.values(core.courseLessons).filter(l=>l.module===1)){
+  const n=l.entries.length,score={firstTryCorrect:n*2,errors:0,total:n*2};
+  ok(await cb([cw(cp+'/results/'+l.id,{signature:l.signature,cards:score,sentences:null},false,false),cw(cp,{activity:true},true,false)]));
+  ok(await cb([cw(cp+'/moduleStudy/1',{words:[...study.words,l.id],sentences:study.sentences,lastLesson:l.id,accessVersion:0})]));
+  ok(await cb([cw(cp+'/results/'+l.id,{signature:l.signature,cards:score,sentences:{...score,format:2,englishFirstTry:n,translationFirstTry:n}},false,false)]));
+  study={words:[...study.words,l.id],sentences:[...study.sentences,l.id]};
+  ok(await cb([cw(cp+'/moduleStudy/1',{...study,lastLesson:l.id,accessVersion:0})]));
+ }
+ const corrupt={...a,plan:{...a.plan,wordIds:Array(20).fill(a.plan.wordIds[0])}};
+ denied(await cb([cw(cp+'/checkpoints/bad-plan',ad(corrupt))]));
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad(a))],owner));
+ ok(await cb([cw(cp+'/checkpoints/'+aid,ad(a))]));
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad({...a,status:'completed'}))]));
+ for(let step=0;step<40;step++){
+  const e={attempt:aid,step,kind:step<20?'words':'sentences',entry:step<20?a.plan.wordIds[step]:a.plan.sentenceIds[step-20],clean:true,errors:0,helped:false,revealed:false,accessVersion:0};
+  const next=C.answer(a,e),answerPath=cp+'/checkpointAnswers/'+aid+'_'+step;
+  if(step===0){denied(await cb([cw(answerPath,e)]));denied(await cb([cw(cp+'/checkpoints/'+aid,ad(next))]));denied(await cb([cw(answerPath,{...e,clean:true,helped:true}),cw(cp+'/checkpoints/'+aid,ad(next))]));}
+  ok(await cb([cw(answerPath,e),cw(cp+'/checkpoints/'+aid,ad(next))]));
+  if(step===0)denied(await cb([cw(answerPath,e),cw(cp+'/checkpoints/'+aid,ad(next))]));a=next;
+ }
+ const done=C.finish(a),bw=M.checkpointBonus(wallet,1,aid),accessDone=C.advanceAccess(checkpointAccess,done,aid);
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad(done))]));
+ denied(await write(cp,{checkpointAccess:accessDone,wallet:bw,activity:true},ck,true));
+ ok(await cb([cw(cp+'/checkpoints/'+aid,ad(done)),cw(cp,{checkpointAccess:accessDone,wallet:bw,activity:true},true,false)]));
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad(done)),cw(cp,{checkpointAccess:accessDone,wallet:bw,activity:true},true,false)]));
+ denied(await write(cp,{wallet:{...bw,bonuses:[1,2]},activity:true},owner,true));
+ const paidBonus=M.buyHint(bw,'m1-r001','kk',0);ok(await write(cp,{wallet:paidBonus,activity:true},ck,true));
+ ok(await write(cp,{wallet:M.addReward(paidBonus,'words','m2-r091'),activity:true},ck,true));
+ denied(await read(cp+'/checkpoints/'+aid,stranger));
+ denied(await cb([cw(cp+'/checkpoints/'+aid,ad({...done,status:'active'}))]));
+
  // Review events and materialized summaries must commit together with an exact transition.
  const review=require('../review.js');let rs=null;
  const reviewPath=freshProfile+'/review/words_m1-r001';
@@ -208,7 +255,7 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  assert.equal(JSON.parse((await read(profile+'/exchanges',owner)).text).documents,undefined);
  denied(await write(profile,{wallet:rewarded,activity:true},kid,true));
  denied(await write(profile+'/results/m1-l1',score,kid));
- ok(await write(`families/${parent}/children/new-child`,{name:'Әлия Новый',wallet,activity:false},owner));
+ ok(await write(`families/${parent}/children/new-child`,{name:'Әлия Новый',wallet,checkpointAccess,activity:false},owner));
  denied(await read(`families/${parent}/children/new-child`,kid));
 
 });

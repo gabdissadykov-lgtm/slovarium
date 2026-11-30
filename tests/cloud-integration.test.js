@@ -68,6 +68,7 @@ async function session(back,user,options={}){
  context.window={SlovariumOnline:true,SlovariumFirebaseConfig:{},SlovariumCloudModel:model,SlovariumCore:{...core,mount:x=>{mounted=x;x.repaint=()=>{};x.dispose=()=>{x.disposed=true;};context.window.SlovariumUI.setReady();context.window.SlovariumUI.open('learning');}},addEventListener:(k,fn)=>{const prior=events[k];events[k]=()=>{prior?.();fn();};},removeEventListener:()=>{},confirm:()=>true};
  const uiSource=fs.readFileSync('script.js','utf8');vm.runInNewContext(uiSource.slice(uiSource.indexOf('function initializeInterface()'),uiSource.indexOf('\nfunction mount(online='))+'\nwindow.SlovariumUI=initializeInterface();',context);
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('checkpoint.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('oral-check.js','utf8'),context);
  let source=fs.readFileSync('cloud.js','utf8');
  for(const [name,key]of [['app','__app'],['auth','__auth'],['firestore','__firestore']])source=source.replace(`import('https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js')`,`Promise.resolve(${key})`);
@@ -354,4 +355,14 @@ test('review journal: draining events arriving during flush, oral recovery after
  const selected=storage();selected.setItem('slovarium.selectedChild',child);const parent=await session(back,{uid:family,isAnonymous:false},{session:selected});await settle();assert.equal(back.docs.get(path+'/review/words_m1-r020').failures,1);assert.equal(back.docs.get(path+'/review/words_m1-r021').failures,1);assert.equal(back.docs.has(path+'/review/words_m1-r022'),false);
  const reload=await session(back,{uid:family,isAnonymous:false},{session:selected});await settle();assert.equal(back.docs.get(path+'/review/words_m1-r020').failures,1);
  await openChild(reload,'Әлия');buttonIn(reload.elements['child-profile-actions'],'Удалить ребёнка').click();await confirmDeletion(reload,'Әлия');assert.ok(![...back.docs.keys()].some(p=>p.startsWith(path+'/')));
+});
+
+test('checkpoint cloud: concurrent clean attempts grant one bonus, offline finish waits for server',async()=>{
+ const C=require('../checkpoint.js'),back=backend(),family='cp-parent',child='cp-child',uid='cp-device',path=`families/${family}/children/${child}`;
+ back.docs.set(path,{name:'Әлия',wallet:model.emptyWallet(),activity:true,checkpointAccess:C.freshAccess()});back.docs.set('devices/'+uid,{family,child});
+ const results=Object.fromEntries(Object.values(core.courseLessons).filter(l=>l.module===1).map(l=>[l.id,{signature:l.signature,cards:{},sentences:{format:2}}]));
+ const first=await session(back,{uid,isAnonymous:true}),second=await session(back,{uid,isAnonymous:true});
+ for(const s of [first,second]){s.context.navigator.onLine=false;const plan=C.makePlan(1,core.courseEntries,{}),id=s.active.checkpoint.create(1,plan,results);assert.ok(id);for(let step=0;step<40;step++)assert.ok(s.active.checkpoint.record(id,{step,kind:step<20?'words':'sentences',entry:step<20?plan.wordIds[step]:plan.sentenceIds[step-20],clean:true,errors:0,helped:false,revealed:false}));assert.ok(s.active.checkpoint.complete(id));assert.equal(s.active.wallet.balance,0);assert.equal(s.active.checkpoint.access.unlocked,1);}
+ for(const s of [first,second]){s.context.navigator.onLine=true;s.events.online();}for(let i=0;i<100;i++)await settle();
+ assert.equal(back.docs.get(path).wallet.bonuses.length,1);assert.equal(back.docs.get(path).wallet.bonuses[0],1);assert.equal(back.docs.get(path).checkpointAccess.unlocked,2);assert.equal(first.active.wallet.balance,200);assert.equal(second.active.wallet.balance,200);
 });

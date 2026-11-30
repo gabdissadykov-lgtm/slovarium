@@ -51,7 +51,7 @@ service cloud.firestore {
   }
   function wallet2Shape(w) {
    return w.keys().hasOnly(['version','words','sentences','exchanges','spent','hints','lastHint']) && w.version==2 &&
-    w.spent is int && w.spent>=0 && w.spent<=w.words.size()*10+w.sentences.size()*20 && w.hints is map && w.lastHint is string;
+    w.spent is int && w.spent>=0 && w.spent<=w.words.size()*10+w.sentences.size()*20+bonuses(w).size()*200 && w.hints is map && w.lastHint is string;
   }
   function hintAdded(old,next) {
    let h=next.hints.get(next.lastHint,{});
@@ -62,7 +62,7 @@ service cloud.firestore {
     h.position is int && h.position>=0 && h.position<200 && next.lastHint==h.entry+'_'+h.lang+'_'+string(h.position);
   }
   function childWallet(old,next) {
-   return (old.version==1 && legacyChildWallet(old,next)) ||
+   return (old.version==3 && wallet3Shape(next) && next.bonuses==old.bonuses && next.lastBonusAttempt==old.lastBonusAttempt && ((next.spent==old.spent && next.hints==old.hints && next.lastHint==old.lastHint && next.exchanges==old.exchanges && ((next.words==old.words && oneAdded(old.sentences,next.sentences)) || (next.sentences==old.sentences && oneAdded(old.words,next.words)) || next==old)) || hintAdded(old,next))) || (old.version==1 && legacyChildWallet(old,next)) ||
     (wallet2Shape(next) &&
      ((old.version==1 && old.exchanges.size()==0 &&
        ((next.words==old.words && next.sentences==old.sentences && next.exchanges==old.exchanges && next.spent==0 && next.hints=={} && next.lastHint=='') ||
@@ -72,6 +72,13 @@ service cloud.firestore {
         ((next.words==old.words && oneAdded(old.sentences,next.sentences)) ||
          (next.sentences==old.sentences && oneAdded(old.words,next.words)) || next==old)) || hintAdded(old,next)))));
   }
+
+  function access(d) {return d.get('checkpointAccess',{'version':1,'legacy':true,'unlocked':9,'lastAttempt':''});}
+  function allowed(d,m) {return m>=1 && m<=9 && m<=access(d).unlocked;}
+  function entryModule(id) {return int(id.split('-')[0].replace('m',''));}
+  function walletBase(w) {return {'version':2,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint','')};}
+  function bonuses(w) {return w.get('bonuses',[]);}
+  function wallet3Shape(w) {return w.keys().hasOnly(['version','words','sentences','exchanges','spent','hints','lastHint','bonuses','lastBonusAttempt']) && w.version==3 && w.bonuses is list && w.bonuses.toSet().size()==w.bonuses.size() && w.bonuses.hasOnly([1,2,3,4,5,6,7,8,9]) && w.lastBonusAttempt is string && w.spent is int && w.spent>=0 && w.spent<=w.words.size()*10+w.sentences.size()*20+w.bonuses.size()*200;}
   match /devices/{uid} {
    allow get: if signed() && (request.auth.uid == uid || (google() && (resource.data.family == '' || resource.data.family == request.auth.uid)));
    allow list: if google() && resource.data.family == request.auth.uid;
@@ -89,11 +96,95 @@ service cloud.firestore {
   match /families/{family}/children/{child} {
    allow read: if parent(family) || ownChild(family,child);
    allow create: if parent(family) && validMetadata(request.resource.data) && activeData(request.resource.data) && generation(request.resource.data)==0 &&
-    request.resource.data.wallet == {'version':1,'words':[],'sentences':[],'exchanges':[]} && request.resource.data.activity == false;
-   allow update: if (parent(family) && parentUpdate(resource.data,request.resource.data)) || (ownChild(family,child) && activeAfter(family,child) &&
+    request.resource.data.checkpointAccess=={'version':1,'legacy':false,'unlocked':1,'lastAttempt':''} && request.resource.data.wallet == {'version':1,'words':[],'sentences':[],'exchanges':[]} && request.resource.data.activity == false;
+   allow update: if (request.resource.data.get('checkpointAccess',null)==resource.data.get('checkpointAccess',null) && parent(family) && parentUpdate(resource.data,request.resource.data) && access(resource.data)==access(request.resource.data) && bonuses(resource.data.wallet)==bonuses(request.resource.data.wallet) && resource.data.wallet.get('lastBonusAttempt','')==request.resource.data.wallet.get('lastBonusAttempt','')) || (ownChild(family,child) && activeAfter(family,child) &&
     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wallet','activity']) && request.resource.data.activity == true &&
-    childWallet(resource.data.wallet,request.resource.data.wallet));
+    childWallet(resource.data.wallet,request.resource.data.wallet) && rewardAccess(resource.data,request.resource.data.wallet)) || (ownChild(family,child) && activeAfter(family,child) && checkpointProfile());
    allow delete: if parent(family) && resource.data.get('deleting',false) == true;
+
+   function entriesInModule(ids,m) {let pattern={"1":"m1-r(00[1-9]|0[1-8][0-9]|090)","2":"m2-r(09[1-9]|1[0-7][0-9]|18[0-7])","3":"m3-r(18[8-9]|19[0-9]|2[0-7][0-9]|28[0-2])","4":"m4-r(28[3-9]|29[0-9]|3[0-8][0-9])","5":"m5-r(39[0-9]|4[0-7][0-9]|48[0-7])","6":"m6-r(48[8-9]|49[0-9]|5[0-8][0-9])","7":"m7-r(59[0-9]|6[0-7][0-9]|68[0-8])","8":"m8-r(689|69[0-9]|7[0-6][0-9]|77[0-1])","9":"m9-r(77[2-9]|7[8-9][0-9]|8[0-1][0-9]|82[0-9])"}[string(m)];return ids.join(',').matches('('+pattern+')(,('+pattern+'))*');}
+   function moduleLessons(m) {return {"1":["m1-l1","m1-l2","m1-l3","m1-l4","m1-l5","m1-l6","m1-l7","m1-l8","m1-l9"],"2":["m2-l1","m2-l2","m2-l3","m2-l4","m2-l5","m2-l6","m2-l7","m2-l8","m2-l9","m2-l10"],"3":["m3-l1","m3-l2","m3-l3","m3-l4","m3-l5","m3-l6","m3-l7","m3-l8","m3-l9","m3-l10"],"4":["m4-l1","m4-l2","m4-l3","m4-l4","m4-l5","m4-l6","m4-l7","m4-l8","m4-l9","m4-l10","m4-l11"],"5":["m5-l1","m5-l2","m5-l3","m5-l4","m5-l5","m5-l6","m5-l7","m5-l8","m5-l9","m5-l10"],"6":["m6-l1","m6-l2","m6-l3","m6-l4","m6-l5","m6-l6","m6-l7","m6-l8","m6-l9","m6-l10","m6-l11"],"7":["m7-l1","m7-l2","m7-l3","m7-l4","m7-l5","m7-l6","m7-l7","m7-l8","m7-l9","m7-l10"],"8":["m8-l1","m8-l2","m8-l3","m8-l4","m8-l5","m8-l6","m8-l7","m8-l8","m8-l9"],"9":["m9-l1","m9-l2","m9-l3","m9-l4","m9-l5","m9-l6"]}[string(m)];}
+   function cpWriter() {return ownChild(family,child) && activeAfter(family,child);}
+   function cpGeneration(d) {return d.accessVersion==generation(getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && d.updatedAt==request.time;}
+   function cpPlan(p,m) {
+    return p.keys().hasOnly(['wordIds','sentenceIds','sources','reverse','russianPositions']) &&
+     p.wordIds is list && p.sentenceIds is list && p.wordIds.size()==20 && p.sentenceIds.size()==20 &&
+     p.wordIds.toSet().size()==20 && p.sentenceIds.toSet().size()==20 && entriesInModule(p.wordIds,m) && entriesInModule(p.sentenceIds,m) &&
+     p.sources is list && p.sources.size()==20 && p.sources.hasOnly(['en','kk','ru']) &&
+     p.reverse is list && p.reverse.size()==20 && p.reverse.hasOnly([true,false]) &&
+     p.russianPositions is list && p.russianPositions.size()==4 && p.russianPositions.toSet().size()==4 && p.russianPositions.hasOnly([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]);
+   }
+   function cpPassed(a) {return a.status=='completed' && a.step==40 && a.cleanWords>=16 && a.cleanSentences>=16;}
+   function cpClean(a) {return cpPassed(a) && a.cleanWords==20 && a.cleanSentences==20 && a.errors==0 && a.helped==0 && a.revealed==0;}
+   function cpAccess(p,a,id) {let o=access(p);return {'version':1,'legacy':o.legacy,'unlocked':cpPassed(a)?(o.unlocked>a.module?o.unlocked:(a.module<9?a.module+1:9)):o.unlocked,'lastAttempt':id};}
+   function cpWallet(w,a,id) {let b=bonuses(w);return cpClean(a) && !(a.module in b)?{'version':3,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint',''),'bonuses':b.concat([a.module]),'lastBonusAttempt':id}:w;}
+   function cpProfilePair(o,n,a,id) {return n.diff(o).affectedKeys().hasOnly(['checkpointAccess','wallet','activity']) && n.activity==true && n.checkpointAccess==cpAccess(o,a,id) && n.wallet==cpWallet(o.wallet,a,id) && (o.wallet.version!=1 || o.wallet.exchanges.size()==0 || !cpClean(a));}
+   function checkpointProfile() {
+    let id=request.resource.data.checkpointAccess.lastAttempt;
+    let path=/databases/$(database)/documents/families/$(family)/children/$(child)/checkpoints/$(id);
+    let old=get(path).data;let next=getAfter(path).data;
+    return old.status=='active' && old.step==40 && next.status=='completed' && cpProfilePair(resource.data,request.resource.data,next,id);
+   }
+   function rewardAccess(p,w) {
+    let o=p.wallet;
+    return (w.words==o.words || allowed(p,entryModule(w.words[w.words.size()-1]))) &&
+     (w.sentences==o.sentences || allowed(p,entryModule(w.sentences[w.sentences.size()-1]))) &&
+     (w.get('lastHint','')==o.get('lastHint','') || allowed(p,entryModule(w.hints[w.lastHint].entry)));
+   }
+   function cpOutcome(e,a,id) {
+    let word=a.step<20;
+    return e.keys().hasOnly(['attempt','step','kind','entry','clean','errors','helped','revealed','accessVersion','updatedAt']) && e.attempt==id && e.step==a.step &&
+     e.kind==(word?'words':'sentences') && e.entry==(word?a.plan.wordIds[a.step]:a.plan.sentenceIds[a.step-20]) &&
+     e.clean is bool && e.errors is int && e.errors>=0 && e.errors<=1000000 && e.helped is bool && e.revealed is bool &&
+     (!e.clean || (e.errors==0 && !e.helped && !e.revealed)) && (!e.revealed || e.helped) && cpGeneration(e);
+   }
+   function cpAnswerPair(a,n,e,id) {return a.status=='active' && a.step<40 && cpOutcome(e,a,id) &&
+    n.diff(a).affectedKeys().hasOnly(['step','cleanWords','cleanSentences','errors','helped','revealed','updatedAt']) &&
+    n.step==a.step+1 && n.cleanWords==a.cleanWords+((e.kind=='words' && e.clean)?1:0) && n.cleanSentences==a.cleanSentences+((e.kind=='sentences' && e.clean)?1:0) &&
+    n.errors==a.errors+e.errors && n.helped==a.helped+(e.helped?1:0) && n.revealed==a.revealed+(e.revealed?1:0) && cpGeneration(n);}
+   match /moduleStudy/{m} {
+    function study() {
+     let n=request.resource.data;let o=resource==null?{'words':[],'sentences':[]}:resource.data;
+     let r=get(/databases/$(database)/documents/families/$(family)/children/$(child)/results/$(n.lastLesson)).data;
+     return n.keys().hasOnly(['words','sentences','lastLesson','accessVersion','updatedAt']) && n.lastLesson in moduleLessons(int(m)) &&
+      allowed(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data,int(m)) && cpGeneration(n) &&
+      n.words==((r.get('cards',null)!=null && !(n.lastLesson in o.words))?o.words.concat([n.lastLesson]):o.words) &&
+      n.sentences==((r.get('sentences',null)!=null && r.sentences.format==2 && !(n.lastLesson in o.sentences))?o.sentences.concat([n.lastLesson]):o.sentences);
+    }
+    allow read: if parent(family) || ownChild(family,child);
+    allow create,update: if (parent(family) || cpWriter()) && activeAfter(family,child) && study();
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /checkpoints/{id} {
+    function start() {
+     let n=request.resource.data;let p=get(/databases/$(database)/documents/families/$(family)/children/$(child)).data;
+     let st=get(/databases/$(database)/documents/families/$(family)/children/$(child)/moduleStudy/$(string(n.module))).data;
+     return id.matches('[A-Za-z0-9-]{1,80}') && n.keys().hasOnly(['version','module','plan','status','step','cleanWords','cleanSentences','errors','helped','revealed','accessVersion','updatedAt']) &&
+      n.version==1 && n.module is int && allowed(p,n.module) && cpPlan(n.plan,n.module) && n.status=='active' && n.step==0 && n.cleanWords==0 && n.cleanSentences==0 && n.errors==0 && n.helped==0 && n.revealed==0 && cpGeneration(n) &&
+      st.words.hasAll(moduleLessons(n.module)) && st.sentences.hasAll(moduleLessons(n.module));
+    }
+    function advance() {
+     let a=resource.data;let n=request.resource.data;let ep=/databases/$(database)/documents/families/$(family)/children/$(child)/checkpointAnswers/$(id+'_'+string(a.step));
+     return !exists(ep) && cpAnswerPair(a,n,getAfter(ep).data,id);
+    }
+    function finish() {
+     let a=resource.data;let n=request.resource.data;let pp=/databases/$(database)/documents/families/$(family)/children/$(child);
+     return a.status=='active' && n.diff(a).affectedKeys().hasOnly(['status','updatedAt']) && cpGeneration(n) &&
+      (n.status=='aborted' || (a.step==40 && n.status=='completed' && cpProfilePair(get(pp).data,getAfter(pp).data,n,id)));
+    }
+    allow read: if parent(family) || ownChild(family,child);
+    allow create: if cpWriter() && start();
+    allow update: if cpWriter() && resource.data.accessVersion==generation(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && (finish() || advance());
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /checkpointAnswers/{aid} {
+    function answerCreate() {let e=request.resource.data;let p=/databases/$(database)/documents/families/$(family)/children/$(child)/checkpoints/$(e.attempt);
+     return aid==e.attempt+'_'+string(e.step) && cpAnswerPair(get(p).data,getAfter(p).data,e,e.attempt);}
+    allow read: if parent(family) || ownChild(family,child);
+    allow create: if cpWriter() && answerCreate();
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
    function reviewKey(d) {return d.kind+'_'+d.entry;}
    function reviewEventKey(d) {return reviewKey(d)+'_'+d.session+'_'+d.type;}
    function reviewEventShape(e) {
@@ -111,7 +202,7 @@ service cloud.firestore {
    }
    function reviewWriter(e) {
     return activeProfile(family,child) && activeAfter(family,child) &&
-     ((ownChild(family,child) && e.reason!='oral' && e.oralIndex == -1) || oralReviewEvent(e));
+     ((ownChild(family,child) && allowed(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data,entryModule(e.entry)) && e.reason!='oral' && e.oralIndex == -1) || oralReviewEvent(e));
    }
    function reviewBase(e) {return {'kind':e.kind,'entry':e.entry,'cycle':'','successes':[],'failures':0,'reasons':[],'revision':0,'lastEvent':''};}
    function expectedReview(o,e,eid,bad) {
@@ -152,7 +243,7 @@ service cloud.firestore {
      let d=request.resource.data;
      return d.keys().hasOnly(['kind','entry','known','accessVersion','updatedAt']) &&
       d.kind in ['words','sentences'] && d.entry is string && known(d.entry) &&
-      mark == d.kind+'_'+d.entry && d.known is bool && d.updatedAt == request.time &&
+      allowed(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data,entryModule(d.entry)) && mark == d.kind+'_'+d.entry && d.known is bool && d.updatedAt == request.time &&
       generation(d) == generation(getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)).data);
     }
     allow read: if parent(family) || ownChild(family,child);
@@ -189,7 +280,7 @@ service cloud.firestore {
     function validResult() {
      let d=request.resource.data;
      let total=lessonSize(lesson);
-     return d.keys().hasOnly(['signature','cards','sentences','legacySentences']) && d.signature is string && d.signature.size()<2000 &&
+     return allowed(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data,entryModule(lesson)) && d.keys().hasOnly(['signature','cards','sentences','legacySentences']) && d.signature is string && d.signature.size()<2000 &&
       (!('cards' in d) || d.cards==null || score(d.cards,total)) &&
       (!('sentences' in d) || d.sentences==null || (score(d.sentences,total) && d.sentences.format==2 &&
        d.sentences.englishFirstTry is int && d.sentences.englishFirstTry>=0 && d.sentences.englishFirstTry<=(total / 2) &&
