@@ -14,6 +14,7 @@ test('parent reviews child details without learning; child retains learning navi
  ui.parent('Гани');ui.profile('Родитель');ui.setReady();ui.detail({name:'Яссауи',balance:1000,available:true});ui.open('child-profile-view');ui.profile('Яссауи');
  assert.equal(get('profile-button').textContent,'Яссауи');assert.equal(get('header-balance').hidden,false);assert.equal(get('parent-cabinet-return').hidden,true);assert.equal(get('app-nav').hidden,true);
  ui.open('settings-view');
+ ui.setReady(false);ui.open('family-board-view');assert.equal(get('family-board-view').hidden,false);assert.equal(get('profile-button').textContent,'Гани');assert.equal(get('header-balance').hidden,true);ui.open('settings-view');ui.setReady();
  assert.equal(get('profile-button').textContent,'Гани');assert.equal(get('header-balance').hidden,true);assert.equal(get('app-nav').hidden,true);
  ui.profile('Яссауи');ui.setReady();
  assert.equal(get('profile-button').textContent,'Гани');assert.equal(get('header-balance').hidden,true);
@@ -25,5 +26,6 @@ test('parent reviews child details without learning; child retains learning navi
  ui.open('welcome');assert.equal(get('profile-button').textContent,'Гани');assert.equal(get('header-balance').hidden,true);
  ui.parent(null);ui.profile('Әлия');ui.open('learning');assert.equal(get('learning').hidden,false);assert.equal(get('app-nav').hidden,false);
  ui.open('monthly-view');assert.equal(get('monthly-view').hidden,true);assert.equal(get('learning').hidden,false);
+ ui.open('family-board-view');assert.equal(get('family-board-view').hidden,true);assert.equal(get('learning').hidden,false);
  assert.equal(get('profile-button').textContent,'Әлия');assert.equal(get('header-balance').hidden,false);assert.equal(get('parent-cabinet-return').hidden,true);
 });

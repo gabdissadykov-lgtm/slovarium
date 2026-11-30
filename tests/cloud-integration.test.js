@@ -37,6 +37,25 @@ test('paid hints: two devices, duplicate/lost acknowledgement, F5, offline, bala
  assert.equal(await fresh.active.wallet.buyHint(entry,'kk',4),false);
 });
 function storage(){const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),get length(){return map.size;},key:i=>[...map.keys()][i]??null,map};}
+test('family board: two parent sessions update without F5, whole modules once, participant selection and subscription cleanup',async()=>{
+ const back=backend(),family='board-parent',stamp=Date.now();
+ const events=(module,prefix)=>Object.values(core.courseLessons).filter(l=>l.module===module).flatMap(l=>['cards','sentences'].map(level=>({id:prefix+'_'+l.id+'_'+level,version:1,module,lesson:l.id,level,total:l.entries.length*(level==='cards'?2:1),correct:level==='cards'?Math.ceil(l.entries.length*2*.8):0,completedAt:stamp})));
+ const base=id=>`families/${family}/children/${id}`;
+ for(const [id,name]of [['a','Әлия'],['b','Дана']]){back.docs.set(base(id),{name,wallet:model.emptyWallet(),activity:false});back.docs.set(base(id)+'/historyMeta/current',{version:1,firstCompletedAt:stamp});for(const e of events(1,id).slice(0,-1))back.docs.set(base(id)+'/learningHistory/'+e.id,e);}
+ const first=await session(back,{uid:family,isAnonymous:false}),second=await session(back,{uid:family,isAnonymous:false});
+ first.elements['family-board-open'].onclick();second.elements['family-board-open'].onclick();await settle();
+ const scores=s=>s.elements['family-board-results'].children.map(c=>c.children[1].textContent);
+ assert.equal(first.elements['family-board-view'].hidden,false);assert.ok(scores(first).every(s=>s==='Пока нет завершённых модулей'));
+ for(const id of ['a','b']){const e=events(1,id).at(-1);back.docs.set(base(id)+'/learningHistory/'+e.id,e);}back.notify();await settle();
+ assert.deepEqual(scores(first),scores(second));assert.ok(scores(first).every(s=>s.includes('1 место')));
+ for(const e of events(2,'a2'))back.docs.set(base('a')+'/learningHistory/'+e.id,e);back.notify();await settle();
+ assert.deepEqual(scores(first),['1 место · Модулей: 2','2 место · Модулей: 1']);assert.deepEqual(scores(first),scores(second));
+ for(const e of events(1,'repeat'))back.docs.set(base('a')+'/learningHistory/'+e.id,e);back.notify();await settle();assert.equal(scores(first)[0],'1 место · Модулей: 2');
+ const check=first.elements['family-board-participants'].children[1].children[0];check.checked=false;check.onchange();await settle();assert.deepEqual(scores(first),['Модулей: 2']);assert.equal(scores(second).length,2);
+ first.context.window.SlovariumUI.open('settings-view');second.context.window.SlovariumUI.open('settings-view');await settle();
+ assert.equal(back.listeners.filter(l=>l.ref.path.includes('/learningHistory')||l.ref.path.includes('/historyMeta')).length,0);
+ assert.equal(back.docs.get(base('a')).wallet.words.length,0);assert.equal(back.docs.get(base('b')).wallet.words.length,0);
+});
 test('monthly report: parent selected child, period queries, stale cache, error without false zero, F5 and delayed response isolation',async()=>{
  const back=backend(),family='monthly-parent',path=`families/${family}/children/one`,date=Date.parse('2025-02-01T20:00:00Z');
  back.docs.set(path,{name:'Әлия',wallet:model.emptyWallet(),activity:false});back.docs.set(`families/${family}/children/two`,{name:'Дана',wallet:model.emptyWallet(),activity:false});
@@ -131,7 +150,7 @@ function backend(){
   async addDoc(ref,value){const id='kid'+(docs.size+1),path=ref.path+'/'+id;docs.set(path,structuredClone(value));notify();return {id,path};},
   async updateDoc(ref,value){docs.set(ref.path,{...docs.get(ref.path),...value});notify();}
  };
- return {docs,api,notify,controls};
+ return {docs,api,notify,controls,listeners};
 }
 async function session(back,user,options={}){
  const elements={};for(const [,id]of fs.readFileSync('index.html','utf8').matchAll(/id="([^"]+)"/g))elements[id]=new Element();
@@ -139,7 +158,7 @@ async function session(back,user,options={}){
  const auth={currentUser:user};
  const A={getAuth:()=>auth,browserLocalPersistence:{},setPersistence:async()=>{},onAuthStateChanged:(auth,fn)=>queueMicrotask(()=>fn(auth.currentUser)),signOut:async()=>{auth.currentUser=null;},GoogleAuthProvider:class{}};
  const walletElement=new Element();
- const context={console,structuredClone,queueMicrotask,TextEncoder,Blob,URL,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,setInterval:()=>0,navigator:{onLine:true},localStorage:local,sessionStorage:sessionStore,
+ const context={console,structuredClone,queueMicrotask,TextEncoder,Blob,URL,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,setInterval:()=>0,clearInterval(){},navigator:{onLine:true},localStorage:local,sessionStorage:sessionStore,
   location:{protocol:'https:',reload(){context.reloads++;}},reloads:0,
   MutationObserver:class{observe(){}},
   document:{querySelectorAll:()=>[],getElementById:id=>elements[id],querySelector:()=>walletElement,createElement:()=>new Element()},
@@ -149,6 +168,7 @@ async function session(back,user,options={}){
  const uiSource=fs.readFileSync('script.js','utf8');vm.runInNewContext(uiSource.slice(uiSource.indexOf('function initializeInterface()'),uiSource.indexOf('\nfunction mount(online='))+'\nwindow.SlovariumUI=initializeInterface();',context);
  vm.runInNewContext(fs.readFileSync('learning-history.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('monthly-report.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('family-board.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('checkpoint.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('oral-check.js','utf8'),context);

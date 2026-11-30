@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Изучаем английский, казахский и русский по карточкам: девять тем, 829 записей и уроки по трём языкам.">
 <title>Словариум — три языка, один мир</title><link rel="stylesheet" href="styles.css"><script src="firebase-config.js" defer></script><script src="cloud-model.js" defer></script><script src="preparation.js" defer></script><script src="review.js" defer></script><script src="checkpoint.js" defer></script><script src="learning-history.js" defer></script><script src="script.js" defer></script><script src="recovery.js" defer></script>
-<script src="oral-check.js" defer></script><script src="monthly-report.js" defer></script><script src="cloud.js" defer></script>
+<script src="oral-check.js" defer></script><script src="monthly-report.js" defer></script><script src="family-board.js" defer></script><script src="cloud.js" defer></script>
 </head>
 <body>
 <header>
@@ -40,6 +40,7 @@
 <div id="account-login" hidden><p>Выберите способ входа на стартовой странице.</p><button class="primary" data-view="welcome">К началу →</button></div>
 <div id="child-pairing" hidden><p>Покажи этот код родителю. Он введёт его в своём кабинете и подключит твой профиль.</p><p id="device-code" class="device-code"></p><button id="copy-device" class="secondary">Скопировать код</button><p class="muted">Не публикуй код. Если вышел из аккаунта или сменил браузер, попроси родителя подключить новый код.</p></div>
 <div id="parent-dashboard" hidden>
+<button id="family-board-open" class="secondary" type="button">Доска славы</button>
 <h3>Участники</h3><p id="participants-empty" class="muted" hidden>Активных участников пока нет. Добавьте ребёнка.</p><form id="child-create-form" class="child-connect-form"><div><label for="child-name">Имя ребёнка</label><input id="child-name" maxlength="40" required autocomplete="off"></div><div><label for="child-device-code">Код устройства</label><input id="child-device-code" required maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="child-connect-help"></div><button id="child-connect-submit" class="primary" type="submit">Подключить ребёнка</button><p id="child-connect-help" class="muted">На устройстве ребёнка нажмите «Я ребёнок» и скопируйте код. Профиль создастся после подключения.</p></form>
 <div id="family-children" class="family-children"></div>
 <section id="deletions-panel" hidden aria-labelledby="deletions-title"><h3 id="deletions-title">Незавершённое удаление</h3><div id="deleting-children" class="family-children"></div></section>
@@ -67,6 +68,16 @@
 <section id="participant-confirmation" class="participant-editor delete-confirmation" hidden aria-labelledby="participant-confirm-title"><h3 id="participant-confirm-title" tabindex="-1">Удалить ребёнка навсегда?</h3><p id="participant-confirm-text"></p><div id="participant-delete-identity" hidden><label for="participant-delete-name">Введите имя ребёнка для подтверждения</label><input id="participant-delete-name" maxlength="40" autocomplete="off" spellcheck="false"><p class="muted">Удаление необратимо. Введите имя точно как в профиле.</p></div><div class="builder-actions"><button id="participant-delete-next" class="danger-button" type="button">Продолжить удаление</button><button id="participant-cancel" class="secondary">Отмена</button><button id="participant-confirm" class="danger-button" hidden disabled>Удалить навсегда</button></div></section>
 <section id="profile-tools" hidden><h3 id="profile-name"></h3><form id="device-pair-form"><label for="device-input">Код с устройства ребёнка</label><div class="builder-actions"><input id="device-input" required autocomplete="off" spellcheck="false"><button type="submit" class="secondary">Подключить устройство</button></div></form><div id="linked-devices"></div>
 <p class="muted">Перенос прежнего прогресса возможен только в пустой профиль. Сначала сохраните копию из локальной версии.</p><label for="import-file">Открыть резервную копию</label><input id="import-file" type="file" accept=".json,application/json"><div id="import-preview" hidden><p id="import-summary"></p><div class="builder-actions"><button id="import-confirm" class="primary">Перенести в этот профиль</button><button id="import-cancel" class="secondary">Отмена</button></div></div></section><section id="child-preparation-summary" class="wallet" hidden></section><section id="child-review-summary" class="wallet" hidden></section><section id="child-checkpoint-summary" class="wallet" hidden></section><div id="child-profile-content"></div>
+</section>
+<section id="family-board-view" class="app-view" hidden aria-labelledby="family-board-title">
+<div class="view-heading"><button class="text-button" type="button" data-view="settings-view">← В кабинет родителя</button><h1 id="family-board-title" tabindex="-1">Наша доска славы</h1></div>
+<div class="monthly-controls"><div><label for="family-board-date">День</label><input id="family-board-date" type="date" required></div><button id="family-board-today" class="secondary" type="button">Сегодня</button><button id="family-board-refresh" class="secondary" type="button">Обновить</button></div>
+<fieldset class="family-board-choices"><legend>Участники</legend><div id="family-board-participants"></div></fieldset>
+<p id="family-board-period" class="family-board-period"></p><p id="family-board-status" role="status" aria-live="polite"></p>
+<div id="family-board-results" class="family-board-results"></div>
+<p class="muted">Модуль — целая тема. Засчитывается один раз, когда во всех уроках карточки пройдены минимум на 80% и завершены предложения. Условия могут выполняться в разные дни.</p>
+<p class="muted">Показаны только датированные результаты, подтверждённые сервером. Старые результаты без истории не приписываются сегодняшнему дню. После синхронизации отложенных занятий прошлые дни могут уточняться.</p>
+<p class="muted">Все даты — по времени Казахстана (UTC+5). Баланс, бонусы и очные оценки на места не влияют. Сравнение доступно только родителю внутри своей семьи.</p>
 </section>
 <section id="monthly-view" class="app-view" hidden aria-labelledby="monthly-title">
 <div class="view-heading"><button class="text-button" type="button" data-view="child-profile-view">← В профиль ребёнка</button><h1 id="monthly-title" tabindex="-1">Прогресс за месяц</h1></div>

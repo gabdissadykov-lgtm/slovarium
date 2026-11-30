@@ -4829,10 +4829,10 @@ function topicIllustration(id) {
 
 // View navigation never changes the active exercise or writes learning data.
 function initializeInterface() {
-  const $=id=>document.getElementById(id),views=['welcome','learning','progress-view','wallet-view','settings-view','child-profile-view','monthly-view'];
+  const $=id=>document.getElementById(id),views=['welcome','learning','progress-view','wallet-view','settings-view','child-profile-view','monthly-view','family-board-view'];
   let current=null,returnView='learning',opener=null,ready=false,authenticated=false,parentName=null,childName='Локально',detail=null,viewChanged=()=>{},topics=()=>{};
   function renderHeader(){
-    const cabinet=Boolean(parentName)&&['settings-view','welcome'].includes(current);
+    const cabinet=Boolean(parentName)&&['settings-view','welcome','family-board-view'].includes(current);
     const label=cabinet?parentName:(current==='child-profile-view'&&detail?detail.name:childName);
     $('profile-button').textContent=label;$('profile-button').title=label;
     $('app-nav').hidden=Boolean(parentName)||!ready||current==='welcome'||cabinet||(current==='child-profile-view'&&!detail?.available);
@@ -4842,7 +4842,8 @@ function initializeInterface() {
   }
   function open(view,trigger) {
     if(parentName&&view==='learning')view=detail?'child-profile-view':'settings-view';
-    if(!views.includes(view)||(!ready&&!['settings-view','welcome','child-profile-view'].includes(view)))return;
+    if(!views.includes(view)||(!ready&&!['settings-view','welcome','child-profile-view','family-board-view'].includes(view)))return;
+    if(view==='family-board-view'&&!parentName)return;
     if(view==='child-profile-view'&&(!parentName||!detail))return;
     if(view==='monthly-view'&&(!parentName||!detail?.available))return;
     if(current===view){viewChanged(view);renderHeader();return;}
@@ -4865,7 +4866,7 @@ function initializeInterface() {
     for(const button of document.querySelectorAll('[data-view]')) {
       if(button.dataset.view===view)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     }
-    const heading=view==='welcome'?$('welcome-title'):view==='learning'?($('home').hidden?$('topic'):$('home-title')):$(view==='progress-view'?'progress-title':view==='wallet-view'?'wallet-view-title':view==='child-profile-view'?'child-profile-title':view==='monthly-view'?'monthly-title':'settings-title');
+    const heading=view==='welcome'?$('welcome-title'):view==='learning'?($('home').hidden?$('topic'):$('home-title')):$(view==='progress-view'?'progress-title':view==='wallet-view'?'wallet-view-title':view==='child-profile-view'?'child-profile-title':view==='monthly-view'?'monthly-title':view==='family-board-view'?'family-board-title':'settings-title');
     heading.setAttribute('tabindex','-1');heading.focus();
   }
   for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{

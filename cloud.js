@@ -41,7 +41,7 @@ async function startCloud(){
  const kidsRef=family=>F.collection(db,'families',family,'children');
  const deviceRef=uid=>F.doc(db,'devices',uid);
  const resultRef=(family,id,lesson)=>F.doc(db,'families',family,'children',id,'results',lesson);
- let detailId=null,pendingProfileId=null,selectionToken=0,deleteName=null,deleteStage=0;
+ let detailId=null,pendingProfileId=null,selectionToken=0,deleteName=null,deleteStage=0,familyBoard=null,familyConfirmed=false;
  let family=null,selected=null,role=null,children=[],mounted=false,stops=[],profileStop=null,devicesStop=null,importData=null;
  let connectingChild=false,pendingConnection=null;
  let queue=null,queueKey=null,flushing=false,queueDurable=true,historyDates={};
@@ -520,9 +520,11 @@ async function startCloud(){
   try{await (parent?A.signInWithPopup(auth,new A.GoogleAuthProvider()):A.signInAnonymously(auth));}catch(e){fail(e);}finally{loginBusy=false;window.SlovariumUI?.loginReady(true);}
  }
  window.SlovariumUI?.onView?.(view=>{
+  if(view==='family-board-view'&&role==='parent')familyBoard?.open();else familyBoard?.close();
   if(view==='monthly-view'&&role==='parent')active?.monthly?.open();else active?.monthly?.close();
-  if(role==='parent'&&(view==='settings-view'||view==='welcome')){detailId=null;closeEditors();window.SlovariumUI?.detail?.(null);$('profile-tools').hidden=true;$('child-preparation-summary').hidden=true;$('child-review-summary').hidden=true;$('child-checkpoint-summary').hidden=true;$('oral-check').hidden=true;$('backup-tools').hidden=true;}
+  if(role==='parent'&&['settings-view','welcome','family-board-view'].includes(view)){detailId=null;closeEditors();window.SlovariumUI?.detail?.(null);$('profile-tools').hidden=true;$('child-preparation-summary').hidden=true;$('child-review-summary').hidden=true;$('child-checkpoint-summary').hidden=true;$('oral-check').hidden=true;$('backup-tools').hidden=true;}
  });
+ $('family-board-open').onclick=()=>{if(role==='parent')window.SlovariumUI?.open('family-board-view');};
  $('profile-cabinet-return').onclick=()=>{detailId=null;closeEditors();window.SlovariumUI?.detail?.(null);$('profile-tools').hidden=true;$('child-preparation-summary').hidden=true;$('child-review-summary').hidden=true;$('child-checkpoint-summary').hidden=true;$('oral-check').hidden=true;$('backup-tools').hidden=true;window.SlovariumUI?.open('settings-view');};
  $('parent-login').onclick=()=>login(true);
  $('child-login').onclick=()=>login(false);
@@ -614,7 +616,7 @@ async function startCloud(){
  A.onAuthStateChanged(auth,user=>{
   void guarded(async()=>{
    if(active&&user?.uid!==active.userUid){location.reload();return;}
-   stops.forEach(stop=>stop());stops=[];
+   stops.forEach(stop=>stop());stops=[];familyBoard?.stop();familyBoard=null;familyConfirmed=false;
    $('account-login').hidden=Boolean(user);$('account-signout').hidden=!user;window.SlovariumUI?.authenticated(Boolean(user));
    if(!user){window.SlovariumUI?.open('welcome');status('Выберите способ входа: родитель или ребёнок.');return;}
    window.SlovariumUI?.open('settings-view');
@@ -623,12 +625,13 @@ async function startCloud(){
    window.SlovariumUI?.profile(role==='parent'?'Родитель':'Подключение');
    if(role==='parent'){
     family=user.uid;$('account-title').textContent='Кабинет родителя';$('oral-check').hidden=true;$('child-profile-content').append($('oral-check'),$('backup-tools'));$('backup-tools').hidden=true;$('parent-dashboard').hidden=false;status('Загружаем семью…');
-    stops.push(F.onSnapshot(kidsRef(family),snap=>{children=snap.docs.map(d=>({id:d.id,...d.data()}));renderChildren();
+    familyBoard=window.SlovariumFamilyBoard?.mount({F,db,family,core,getChildren:()=>children,getFamilyReady:()=>familyConfirmed,isCurrent:()=>role==='parent'&&auth.currentUser?.uid===family});
+    stops.push(F.onSnapshot(kidsRef(family),{includeMetadataChanges:true},snap=>{familyConfirmed=!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites;children=snap.docs.map(d=>({id:d.id,...d.data()}));renderChildren();familyBoard?.refreshChildren();
      if(!selected){let previous;try{previous=sessionStorage.getItem('slovarium.selectedChild');}catch{}
       if(previous&&children.some(c=>c.id===previous&&model.isActive(c)))choose(previous,0,true);
       else {let notice;try{notice=sessionStorage.getItem('slovarium.participantNotice');sessionStorage.removeItem('slovarium.participantNotice');sessionStorage.removeItem('slovarium.selectedChild');}catch{}status(notice||(children.some(model.isActive)?'Выберите профиль ребёнка':'Добавьте первого ребёнка'));}
      }
-    },fail));
+    },e=>{familyConfirmed=false;familyBoard?.refreshChildren();fail(e);}));
    }else{
     const ref=deviceRef(user.uid);await F.runTransaction(db,async tx=>{const snap=await tx.get(ref);if(!snap.exists())tx.set(ref,{family:'',child:''});});
     $('device-code').textContent=user.uid;$('child-pairing').hidden=false;status('Ждём подключения родителем');
