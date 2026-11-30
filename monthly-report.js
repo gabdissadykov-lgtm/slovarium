@@ -29,19 +29,48 @@
   seen.clear();for(const e of checks)if(inside(e)&&e.status==='completed'&&!seen.has(e.id)){seen.add(e.id);result.oralChecks++;}
   return {...result,days:days.size,cardLessons:cardLessons.size,sentenceLessons:sentenceLessons.size};
  }
+ function bestModules(month,history,lessons,modules){
+  const {start,end}=period(month),best=new Map(),seen=new Set();
+  for(const e of history){
+   if(!Number.isSafeInteger(e.completedAt)||e.completedAt<start||e.completedAt>=end||seen.has(e.id))continue;
+   seen.add(e.id);
+   const lesson=lessons[e.lesson],n=lesson?.entries.length,total=e.level==='cards'?n*2:n;
+   const correct=e.level==='cards'?e.correct:e.clean;
+   if(e.version!==1||!lesson||e.module!==lesson.module||!['cards','sentences'].includes(e.level)||e.total!==total||!Number.isInteger(correct)||correct<0||correct>total||(e.level==='sentences'&&e.correct!==correct))throw Error('Недостаточно данных для расчёта освоения');
+   const key=e.lesson+'_'+e.level;
+   if(!best.has(key)||best.get(key).correct<correct)best.set(key,{module:e.module,correct});
+  }
+  const ranked=[];
+  for(const module of modules){
+   const all=Object.values(lessons).filter(l=>l.module===module.id),results=[...best.values()].filter(r=>r.module===module.id);
+   if(!results.length)continue;
+   const total=all.reduce((sum,l)=>sum+l.entries.length*3,0),correct=results.reduce((sum,r)=>sum+r.correct,0);
+   ranked.push({module:module.id,name:module.name,correct,total,covered:results.length,levels:all.length*2,percent:Math.round(correct/total*100)});
+  }
+  return ranked.sort((a,b)=>b.correct*a.total-a.correct*b.total||b.covered*a.levels-a.covered*b.levels||a.module-b.module).slice(0,3);
+ }
  function mount({F,db,family,child,core,isCurrent,getName,storage}){
   const $=id=>root.document.getElementById(id),cache=new Map(),storageKey=`slovarium.reportMonth:${family}:${child}`;
   let visible=false,stopped=false,request=0,month=currentMonth();
   try{const saved=storage?.getItem(storageKey);if(saved){period(saved);if(saved<=currentMonth())month=saved;}}catch{}
   const collection=name=>F.collection(db,'families',family,'children',child,name);
   const rows=snap=>snap.docs.map(d=>({...d.data(),id:d.id}));
-  function clear(){ $('monthly-metrics').replaceChildren();$('monthly-period-note').textContent='';$('monthly-history-note').textContent=''; }
+  function clear(){ $('monthly-metrics').replaceChildren();$('monthly-best-list').replaceChildren();$('monthly-best').hidden=true;$('monthly-period-note').textContent='';$('monthly-history-note').textContent=''; }
   function draw(data,stale=false){
    clear();const box=$('monthly-metrics');
    const labels={days:'Дней с занятиями',cards:'Прохождений карточек',sentences:'Прохождений предложений',cardLessons:'Разных уроков карточек',sentenceLessons:'Разных уроков предложений',wordAwards:'Первых наград за слова',sentenceAwards:'Первых наград за предложения',oralChecks:'Очных проверок'};
    for(const [key,label]of Object.entries(labels)){
     const item=root.document.createElement('div'),term=root.document.createElement('dt'),value=root.document.createElement('dd');
     term.textContent=label;value.textContent=String(data.summary[key]);item.append(term,value);box.append(item);
+   }
+   $('monthly-best').hidden=false;
+   const leaders=$('monthly-best-list');
+   if(!data.best.length){const empty=root.document.createElement('p');empty.textContent='За этот месяц пока нет завершённых занятий';leaders.append(empty);}
+   for(const module of data.best){
+    const item=root.document.createElement('article'),title=root.document.createElement('h3'),score=root.document.createElement('p'),coverage=root.document.createElement('p');
+    item.className='monthly-best-card';title.textContent=module.name;score.className='monthly-best-score';score.textContent=`${module.percent}%`;
+    coverage.textContent=`Пройдено уровней уроков: ${module.covered} из ${module.levels}. Успешных ответов: ${module.correct} из ${module.total}.`;
+    item.append(title,score,coverage);leaders.append(item);
    }
    const notes=[];if(month===currentMonth())notes.push('Месяц ещё идёт.');
    if(!data.summary.cards&&!data.summary.sentences)notes.push('За этот месяц пока нет завершённых занятий.');
@@ -63,7 +92,8 @@
      F.getDocFromServer(F.doc(db,'families',family,'children',child,'historyMeta','current'))
     ]);
     if(stopped||!visible||ticket!==request||!isCurrent()||requestedMonth!==month)return;
-    const data={summary:summarize(month,rows(history),rows(awards),rows(checks),core.courseLessons,core.courseEntries),firstCompletedAt:meta.exists()?meta.data().firstCompletedAt:null,loadedAt:Date.now()};
+    const events=rows(history);
+    const data={summary:summarize(month,events,rows(awards),rows(checks),core.courseLessons,core.courseEntries),best:bestModules(month,events,core.courseLessons,core.courseModules),firstCompletedAt:meta.exists()?meta.data().firstCompletedAt:null,loadedAt:Date.now()};
     cache.set(month,data);draw(data);
    }catch(e){
     if(stopped||!visible||ticket!==request||!isCurrent()||requestedMonth!==month)return;
@@ -83,6 +113,6 @@
    stop(){stopped=true;this.close();cache.clear();$('monthly-month').onchange=null;$('monthly-refresh').onclick=null;root.removeEventListener('online',network);root.removeEventListener('offline',network);}
   };
  }
- const api={dayKey,currentMonth,period,summarize,mount};
+ const api={dayKey,currentMonth,period,summarize,bestModules,mount};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SlovariumMonthly=api;
 })(typeof window!=='undefined'?window:globalThis);

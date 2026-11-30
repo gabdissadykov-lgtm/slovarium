@@ -52,12 +52,17 @@ test('monthly report: parent selected child, period queries, stale cache, error 
  parent.elements['monthly-month'].value='2025-02';parent.elements['monthly-month'].onchange();await settle();
  const counts=()=>parent.elements['monthly-metrics'].children.map(c=>c.children[1].textContent);
  assert.deepEqual(counts(),['1','2','0','1','0','1','0','1']);
+ assert.equal(parent.elements['monthly-best'].hidden,false);assert.equal(parent.elements['monthly-best-list'].children.length,1);
+ assert.equal(parent.elements['monthly-best-list'].children[0].children[1].textContent,'7%');
+ assert.match(parent.elements['monthly-best-list'].children[0].children[2].textContent,/1 из 18/);
  assert.ok(requests.every(r=>r.filters?.length===2&&r.filters[0].op==='>='&&r.filters[1].op==='<'));
  assert.match(parent.elements['monthly-history-note'].textContent,/02.02.2025/);
  back.controls.onQuery=()=>{throw Error('offline');};parent.elements['monthly-refresh'].onclick();await settle();
  assert.match(parent.elements['monthly-status'].textContent,/снимок/);assert.equal(counts()[1],'2');
+ assert.equal(parent.elements['monthly-best-list'].children[0].children[1].textContent,'7%');
  parent.elements['monthly-month'].value='2025-01';parent.elements['monthly-month'].onchange();await settle();
  assert.equal(counts().length,0);assert.match(parent.elements['monthly-status'].textContent,/неизвестен/);
+ assert.equal(parent.elements['monthly-best'].hidden,true);assert.equal(parent.elements['monthly-best-list'].children.length,0);
  back.controls.onQuery=null;
  const fresh=await session(back,{uid:family,isAnonymous:false},{session:parent.sessionStore});await openChild(fresh,'Әлия');
  buttonIn(fresh.elements['child-profile-actions'],'Прогресс за месяц').click();await settle();assert.equal(fresh.elements['monthly-month'].value,'2025-01');
@@ -71,6 +76,7 @@ test('monthly report: parent selected child, period queries, stale cache, error 
  fresh.elements['monthly-month'].value='2025-02';fresh.elements['monthly-month'].onchange();await settle();
  fresh.context.window.SlovariumUI.open('settings-view');await openChild(fresh,'Дана');buttonIn(fresh.elements['child-profile-actions'],'Прогресс за месяц').click();await settle();
  release();await settle();assert.equal(fresh.elements['monthly-child-name'].textContent,'Дана');assert.equal(fresh.elements['monthly-metrics'].children[1].children[1].textContent,'0');
+ assert.match(fresh.elements['monthly-best-list'].children[0].textContent,/нет завершённых/);
 });
 test('dated first awards: duplicate/lost acknowledgement and offline F5 never duplicate or backdate old rewards',async()=>{
  const back=backend(),family='award-parent',child='kid',uid='award-device',path=`families/${family}/children/${child}`;
