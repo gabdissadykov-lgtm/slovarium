@@ -43,3 +43,4 @@ input{max-width:100%;padding:12px;border:1px solid var(--control);border-radius:
 
 #review-list summary{min-height:44px;padding:12px 0;cursor:pointer}#review-list details{padding-bottom:8px}
 .report-card-preview{padding:16px;border:1px solid #cbd5e1;border-radius:16px;margin:16px 0}.report-card-preview label{display:flex;align-items:center;min-height:44px;gap:8px}.report-card-preview input{width:24px}.report-card-preview img{display:block;width:100%;max-width:540px;height:auto;margin:16px auto;border-radius:12px}.report-card-preview button{margin:4px 0}
+.card-export-actions select{width:100%;min-height:44px;font:inherit;padding:10px 12px;border:1px solid var(--control);border-radius:10px;background:#fff;color:var(--ink)}
