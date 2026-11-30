@@ -4416,8 +4416,17 @@ class SlovariWallet {
   valid(value) {
     const unique=(items,known)=>Array.isArray(items)&&items.every(id=>typeof id==='string'&&known.has(id))&&new Set(items).size===items.length;
     const words=new Set(courseEntries.map(e=>e.id)),sentences=new Set(assemblyTasks.map(t=>t.id));
-    if(!value||![1,2,3].includes(value.version)||!unique(value.words,words)||!unique(value.sentences,sentences)||!Array.isArray(value.exchanges)) return false;
-    if(value.version===3&&((!Array.isArray(value.bonuses)||new Set(value.bonuses).size!==value.bonuses.length||value.bonuses.some(n=>!Number.isInteger(n)||n<1||n>9))||typeof value.lastBonusAttempt!=='string'))return false;
+    if(!value||![1,2,3,4].includes(value.version)||!unique(value.words,words)||!unique(value.sentences,sentences)||!Array.isArray(value.exchanges)) return false;
+    if(value.version>=3&&((!Array.isArray(value.bonuses)||new Set(value.bonuses).size!==value.bonuses.length||value.bonuses.some(n=>!Number.isInteger(n)||n<1||n>9))||typeof value.lastBonusAttempt!=='string'))return false;
+    if(value.version===4){
+      if(!Number.isSafeInteger(value.returned)||!Number.isSafeInteger(value.restored)||value.restored<0||value.returned<value.restored||value.returned%10||value.restored%10||typeof value.lastRecovery!=='string'||!value.recoveries||typeof value.recoveries!=='object'||Array.isArray(value.recoveries))return false;
+      let revoked=0;
+      for(const [id,r]of Object.entries(value.recoveries)){
+        if(!words.has(id)||!r||!Number.isSafeInteger(r.generation)||r.generation<0||!Number.isSafeInteger(r.sequence)||r.sequence<1||typeof r.revoked!=='boolean'||typeof r.confirmed!=='boolean'||typeof r.check!=='string'||!r.check||Object.keys(r).some(k=>!['generation','revoked','confirmed','check','sequence'].includes(k))||r.revoked&&(!value.words.includes(id)||r.generation%2!==1)||!r.revoked&&r.generation%2!==0)return false;
+        if(r.revoked)revoked++;
+      }
+      if(value.returned-value.restored!==revoked*10)return false;
+    }
     let spent=0;
     for(const item of value.exchanges) {
       if(!item||!Number.isSafeInteger(item.amount)||item.amount<=0||item.amount%(value.version>=2?5:10)!==0||typeof item.date!=='string'||!Number.isFinite(Date.parse(item.date)))return false;
@@ -4435,7 +4444,7 @@ class SlovariWallet {
     return Number.isSafeInteger(spent)&&spent<=value.words.length*10+value.sentences.length*20+(value.bonuses?.length||0)*200;
   }
   get earned() {return this.state.words.length*10+this.state.sentences.length*20+(this.state.bonuses?.length||0)*200;}
-  get balance() {return this.earned-(this.state.version>=2?this.state.spent:this.state.exchanges.reduce((sum,e)=>sum+e.amount,0));}
+  get balance() {return Math.max(0,this.earned-(this.state.returned||0)+(this.state.restored||0)-(this.state.version>=2?this.state.spent:this.state.exchanges.reduce((sum,e)=>sum+e.amount,0)));}
   checkpointBonus(module,attempt){if(this.blocked)return false;const api=typeof window==='undefined'?require('./cloud-model.js'):window.SlovariumCloudModel;const next=api.checkpointBonus(this.state,module,attempt);return next===this.state||this.commit(next);}
   buyHint(entry,lang,position) {
     if(this.blocked)return false;
@@ -4487,7 +4496,7 @@ class WordGame {
   newCard() {
     const fixed=this.fixedDirections?.[this.entry.id];this.source=fixed?.source||languages[Math.floor(this.random()*languages.length)];
     this.targets=fixed?[...fixed.targets]:shuffle(languages.filter(l=>l!==this.source),this.random);
-    this.stage=0; this.stageErrors=0; this.cardErrors=0; this.cardFeedback=null; this.prepare();
+    this.stage=0; this.stageErrors=0; this.cardErrors=0; this.cardFeedback=null; this.prepare();this.onEvent({kind:'words',entry:this.entry.id,type:'start',source:this.source,targets:[...this.targets]});
   }
   prepare() {
     const lesson=courseLessons[this.category];
@@ -4518,6 +4527,7 @@ class WordGame {
     } else {
       this.errors++; this.stageErrors++; this.cardErrors++;this.onEvent({kind:'words',entry:this.entry.id,type:'bad',reason:'error'});
     }
+    if(this.correct)this.onEvent({kind:'words',entry:this.entry.id,type:'stage',step:this.stage,clean:this.cardErrors===0});
     if(this.correct && this.stage===1){this.onEvent({kind:'words',entry:this.entry.id,type:'complete',clean:this.cardErrors===0});if(this.cardErrors===0)this.onReward('words',this.entry.id);}
     this.cardFeedback={target:this.target,correct:this.correct};
     if(this.correct && this.stage===0) { this.stage=1; this.stageErrors=0; this.prepare(); return; }
@@ -4937,6 +4947,11 @@ function mount(online=null) {
     if(online?.role==='parent'&&prepStore&&prepAPI)prepAPI.renderSummary(document,$('child-preparation-summary'),prepStore,courseModules,courseEntries);
     if(online?.role==='parent'&&reviewStore&&reviewAPI)reviewAPI.summary(document,$('child-review-summary'),reviewStore,courseModules,courseEntries);
     if(online?.role==='parent'&&checkpointStore&&checkpointAPI)checkpointAPI.summary(document,$('child-checkpoint-summary'),checkpointStore,courseModules);
+    const rw=wallet.state,held=Math.max(0,(rw.version>=2?rw.spent:rw.exchanges.reduce((n,e)=>n+e.amount,0))-wallet.earned+(rw.returned||0)-(rw.restored||0));
+    $('wallet-recovery').textContent=online?.role==='parent'?`Возвращено: ${rw.returned||0} · Восстановлено: ${rw.restored||0} · Потрачено: ${rw.version>=2?rw.spent:rw.exchanges.reduce((n,e)=>n+e.amount,0)} · Осталось удержать: ${held} словари`:held?`Будущие награды сначала покроют ${held} словари. Учиться и повторять можно бесплатно.`:'';
+    if(online?.role==='parent'){const states=Object.values(rw.recoveries||{});$('wallet-recovery').textContent+=` · Подтверждено родителем: ${states.filter(r=>r.confirmed).length} из ${states.length} проверенных слов`;}
+    $('wallet-recovery-history').replaceChildren();
+    if(online?.role==='parent')for(const e of Object.values(online.recovery?.events||{})){const li=document.createElement('li'),entry=courseEntries.find(x=>x.id===e.entry);const check=online.recovery?.checks[e.source],i=check?.entries.indexOf(e.entry),confirmed=i>=0&&check.grades[i*2]===0&&check.grades[i*2+1]===0;li.textContent=`${entry?.en.word||e.entry}: ${e.type==='restore'?'восстановление после пересдачи':check?(confirmed?'родитель подтвердил':'родитель не подтвердил'):'очная проверка'} · возврат ${e.returned||0}, восстановление ${e.restored||0}`;$('wallet-recovery-history').append(li);}
     $('wallet-bonuses').textContent=`Бонусов за модули: ${wallet.state.bonuses?.length||0} · ${(wallet.state.bonuses?.length||0)*200} словари`;
     ui?.refreshHeader?.();
   }
@@ -4958,6 +4973,8 @@ function mount(online=null) {
   const reviewAPI=window.SlovariumReview,reviewStore=online?.review||(reviewAPI?new reviewAPI.LocalReview(storage,courseEntries):null);
   let reviewUI=null;
   function observeReview(e){
+    if(!practice&&!reviewMode&&!checkpointMode&&!disposed)online?.recovery?.observe(e);
+    if(e.type==='start'||e.type==='stage')return;
     if(checkpointMode&&checkpointStore&&!disposed){
       const rid=e.kind+'_'+e.entry,metric=checkpointMetrics[rid]||(checkpointMetrics[rid]={errors:0,helped:false,revealed:false});
       if(e.type==='bad'){if(e.reason==='error')metric.errors++;else metric.helped=true;if(e.reason==='reveal')metric.revealed=true;}

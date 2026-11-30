@@ -115,6 +115,81 @@ test('Firestore Rules: family isolation, archived reads/writes, generation revoc
  denied(await read(cp+'/checkpoints/'+aid,stranger));
  denied(await cb([cw(cp+'/checkpoints/'+aid,ad({...done,status:'active'}))]));
 
+ // 021: new immutable oral evidence, exact return/debt, two-stage restoration and v4 operations.
+ const rp=`families/${parent}/children/recovery-child`,ru='recovery-rules-device',rk={uid:ru,provider:'anonymous'},entry='m1-r001';
+ let rw=M.buyHint(M.addReward(M.emptyWallet(),'words',entry),entry,'kk',0),seq=0;
+ ok(await write(rp,{name:'Recovery',wallet,checkpointAccess,activity:false},owner));
+ ok(await write('devices/'+ru,{family:'',child:''},rk));ok(await write('devices/'+ru,{family:parent,child:'recovery-child',accessVersion:0},owner));
+ ok(await write(rp,{wallet:rw,activity:true},owner,true));
+ async function oralCreate(id,ids=[entry]){
+  seq++;const tasks=ids.flatMap(entry=>[{entry,from:'en',to:'kk',prompt:'word',answer:'сөз'},{entry,from:'en',to:'ru',prompt:'word',answer:'слово'}]);
+  const c={id,topic:'Module 1',entries:ids,tasks,sequence:seq,accessVersion:0,reviewVersion:1,rewardVersion:1,createdAt:'2026-11-30T10:00:00Z',status:'waiting',step:0,grades:[]};
+  const items=ids.map((entry,index)=>({check:id,entry,index,sequence:seq,generation:M.recoveryState(rw,entry).generation,paid:rw.words.includes(entry),accessVersion:0}));
+  const writes=[cw(rp+'/checks/'+id,c,false,false),cw(rp,{oralSequence:seq,lastOral:id},true,false),...items.map(i=>cw(rp+'/oralItems/'+id+'_'+i.entry,i,false,false))];
+  if(seq===1){denied(await cb(writes,rk));denied(await cb(writes,stranger));denied(await cb([writes[0]],owner));denied(await cb([...writes.slice(0,2),cw(rp+'/oralItems/'+id+'_'+entry,{...items[0],generation:999},false,false)],owner));}
+  ok(await cb(writes,owner));return {c,items};
+ }
+ const oc=await oralCreate('recovery-check');
+ denied(await write(rp+'/checks/recovery-check',{tasks:[]},owner,true));
+ denied(await write(rp+'/checks/recovery-check',{status:'completed',step:2,grades:[0,1]},owner,true));
+ ok(await write(rp+'/checks/recovery-check',{status:'active'},owner,true));
+ ok(await write(rp+'/checks/recovery-check',{step:1,grades:[0]},owner,true));
+ ok(await write(rp+'/checks/recovery-check',{status:'completed',step:2,grades:[0,1]},owner,true));oc.c={...oc.c,status:'completed',step:2,grades:[0,1]};
+ denied(await write(rp+'/checks/recovery-check',{grades:[0,0]},owner,true));
+ const evId='a_recovery-check_'+entry;
+ const er={type:'assess',source:'recovery-check',entry,generation:0,returned:10,restored:0,accessVersion:0};
+ const returned=M.assessWord(rw,oc.items[0],oc.c,false,evId);
+ denied(await write(rp,{wallet:returned,activity:true},owner,true));denied(await write(rp,{wallet:returned,activity:true},rk,true));
+ denied(await cb([cw(rp+'/rewardEvents/'+evId,er)],owner));
+ denied(await cb([cw(rp+'/rewardEvents/'+evId,er),cw(rp,{wallet:returned,activity:true},true,false)],rk));
+ denied(await cb([cw(rp+'/rewardEvents/'+evId,{...er,returned:20}),cw(rp,{wallet:returned,activity:true},true,false)],owner));
+ ok(await cb([cw(rp+'/rewardEvents/'+evId,er),cw(rp,{wallet:returned,activity:true},true,false)],owner));rw=returned;
+ denied(await cb([cw(rp+'/rewardEvents/'+evId,er),cw(rp,{wallet:returned,activity:true},true,false)],owner));
+ denied(await write(rp,{wallet:{...rw,returned:0},activity:true},owner,true));
+ denied(await write(rp,{wallet:M.buyHint(M.restoreWord(rw,entry,1,'fake'),entry,'kk',1),activity:true},rk,true));
+ const retake='retake-one',a0={entry,generation:1,source:'en',targets:['kk','ru'],step:0,status:'active',accessVersion:0};
+ denied(await cb([cw(rp+'/wordRetakes/'+retake,a0)],owner));
+ denied(await cb([cw(rp+'/wordRetakes/bad-generation',{...a0,generation:3})],rk));
+ ok(await cb([cw(rp+'/wordRetakes/'+retake,a0)],rk));
+ const restored=M.restoreWord(rw,entry,1,'r_'+retake),re={type:'restore',source:retake,entry,generation:1,returned:0,restored:10,accessVersion:0};
+ denied(await cb([cw(rp+'/wordRetakes/'+retake,{...a0,status:'completed'}),cw(rp+'/rewardEvents/r_'+retake,re),cw(rp,{wallet:restored,activity:true},true,false)],rk));
+ for(let step=0;step<2;step++){
+  const evidence={attempt:retake,step,entry,target:a0.targets[step],clean:true,accessVersion:0},next={...a0,step:step+1};
+  denied(await cb([cw(rp+'/wordRetakeAnswers/'+retake+'_'+step,evidence)],rk));
+  denied(await cb([cw(rp+'/wordRetakes/'+retake,next)],rk));
+  ok(await cb([cw(rp+'/wordRetakeAnswers/'+retake+'_'+step,evidence),cw(rp+'/wordRetakes/'+retake,next)],rk));
+ }
+ const finish=[cw(rp+'/wordRetakes/'+retake,{...a0,step:2,status:'completed'}),cw(rp+'/rewardEvents/r_'+retake,re),cw(rp,{wallet:restored,activity:true},true,false)];
+ denied(await cb(finish,owner));ok(await cb(finish,rk));rw=restored;denied(await cb(finish,rk));
+ denied(await read(rp+'/rewardEvents/'+evId,stranger));denied(await read(rp+'/oralItems/recovery-check_'+entry,rk));ok(await read(rp+'/rewardEvents/'+evId,rk));
+ const ordinary=M.addReward(rw,'sentences',entry);ok(await write(rp,{wallet:ordinary,activity:true},rk,true));rw=ordinary;
+ const hint4=M.buyHint(rw,entry,'kk',1);ok(await write(rp,{wallet:hint4,activity:true},rk,true));rw=hint4;
+ const exchange4=M.exchange(rw,M.balance(rw),'2026-11-30T11:00:00Z');ok(await write(rp,{wallet:exchange4},owner,true));rw=exchange4;
+ denied(await write(rp,{wallet:{...rw,spent:0}},owner,true));
+ const older=await oralCreate('older-check'),newer=await oralCreate('newer-check');
+ async function completeOral(x,grades){
+  const cp=rp+'/checks/'+x.c.id;ok(await write(cp,{status:'active'},owner,true));ok(await write(cp,{step:1,grades:[grades[0]]},owner,true));ok(await write(cp,{status:'completed',step:2,grades},owner,true));x.c={...x.c,status:'completed',step:2,grades};
+ }
+ async function assessOral(x,confirmed){
+  const id='a_'+x.c.id+'_'+entry,next=M.assessWord(rw,x.items[0],x.c,confirmed,id),ev={type:'assess',source:x.c.id,entry,generation:x.items[0].generation,returned:next.returned-rw.returned,restored:0,accessVersion:0};
+  ok(await cb([cw(rp+'/rewardEvents/'+id,ev),cw(rp,{wallet:next,activity:true},true,false)],owner));rw=next;
+ }
+ await completeOral(newer,[0,0]);await assessOral(newer,true);const beforeOld=rw.returned;
+ await completeOral(older,[1,1]);await assessOral(older,false);assert.equal(rw.returned,beforeOld);assert.equal(M.recoveryState(rw,entry).confirmed,true);
+ const latest=await oralCreate('latest-failure');await completeOral(latest,[0,1]);await assessOral(latest,false);assert.equal(rw.returned,beforeOld+10);
+ denied(await cb([cw(rp+'/wordRetakes/stale-retake',a0)],rk));
+ denied(await request('/'+rp+'/rewardEvents/'+evId,'DELETE',null,owner));
+ // Maximum-size creation stays below the Firestore multi-write access budget.
+ await oralCreate('fifteen-words',core.courseEntries.slice(0,15).map(e=>e.id));
+ ok(await write('devices/'+ru,{family:'',child:'',accessVersion:0},owner));denied(await read(rp+'/rewardEvents/'+evId,rk));
+ denied(await cb([cw(rp+'/wordRetakes/revoked-device',{...a0,generation:M.recoveryState(rw,entry).generation})],rk));
+ ok(await write(rp,{deleting:true,archived:true,accessVersion:1},owner,true));
+ for(const name of ['oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
+  const response=await read(rp+'/'+name,owner);ok(response);const docs=JSON.parse(response.text).documents||[];
+  for(const doc of docs){const path=doc.name.split('/documents/')[1];ok(await request('/'+path,'DELETE',null,owner));}
+ }
+
+
  // Review events and materialized summaries must commit together with an exact transition.
  const review=require('../review.js');let rs=null;
  const reviewPath=freshProfile+'/review/words_m1-r001';

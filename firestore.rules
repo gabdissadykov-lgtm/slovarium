@@ -62,7 +62,7 @@ service cloud.firestore {
     h.position is int && h.position>=0 && h.position<200 && next.lastHint==h.entry+'_'+h.lang+'_'+string(h.position);
   }
   function childWallet(old,next) {
-   return (old.version==3 && wallet3Shape(next) && next.bonuses==old.bonuses && next.lastBonusAttempt==old.lastBonusAttempt && ((next.spent==old.spent && next.hints==old.hints && next.lastHint==old.lastHint && next.exchanges==old.exchanges && ((next.words==old.words && oneAdded(old.sentences,next.sentences)) || (next.sentences==old.sentences && oneAdded(old.words,next.words)) || next==old)) || hintAdded(old,next))) || (old.version==1 && legacyChildWallet(old,next)) ||
+   return (old.version==4 && recoveryOrdinary(old,next)) || (old.version==3 && wallet3Shape(next) && next.bonuses==old.bonuses && next.lastBonusAttempt==old.lastBonusAttempt && ((next.spent==old.spent && next.hints==old.hints && next.lastHint==old.lastHint && next.exchanges==old.exchanges && ((next.words==old.words && oneAdded(old.sentences,next.sentences)) || (next.sentences==old.sentences && oneAdded(old.words,next.words)) || next==old)) || hintAdded(old,next))) || (old.version==1 && legacyChildWallet(old,next)) ||
     (wallet2Shape(next) &&
      ((old.version==1 && old.exchanges.size()==0 &&
        ((next.words==old.words && next.sentences==old.sentences && next.exchanges==old.exchanges && next.spent==0 && next.hints=={} && next.lastHint=='') ||
@@ -79,6 +79,14 @@ service cloud.firestore {
   function walletBase(w) {return {'version':2,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint','')};}
   function bonuses(w) {return w.get('bonuses',[]);}
   function wallet3Shape(w) {return w.keys().hasOnly(['version','words','sentences','exchanges','spent','hints','lastHint','bonuses','lastBonusAttempt']) && w.version==3 && w.bonuses is list && w.bonuses.toSet().size()==w.bonuses.size() && w.bonuses.hasOnly([1,2,3,4,5,6,7,8,9]) && w.lastBonusAttempt is string && w.spent is int && w.spent>=0 && w.spent<=w.words.size()*10+w.sentences.size()*20+w.bonuses.size()*200;}
+   function recoveryDefault() {return {'generation':0,'revoked':false,'confirmed':false,'check':'','sequence':0};}
+   function recoveryState(w,e) {return w.get('recoveries',{}).get(e,recoveryDefault());}
+   function recoveryCountersSame(o,n) {return n.get('returned',0)==o.get('returned',0) && n.get('restored',0)==o.get('restored',0) && n.get('recoveries',{})==o.get('recoveries',{}) && n.get('lastRecovery','')==o.get('lastRecovery','');}
+   function recoveryBalance(w) {let n=w.words.size()*10+w.sentences.size()*20+bonuses(w).size()*200-w.get('returned',0)+w.get('restored',0)-w.get('spent',0);return n>0?n:0;}
+   function wallet4Shape(w) {return w.keys().hasOnly(['version','words','sentences','exchanges','spent','hints','lastHint','bonuses','lastBonusAttempt','returned','restored','recoveries','lastRecovery']) && w.version==4 && w.returned is int && w.restored is int && w.returned>=w.restored && w.restored>=0 && w.returned%10==0 && w.restored%10==0 && w.recoveries is map && w.recoveries.size()<=829 && w.lastRecovery is string;}
+   function recoveryOrdinary(o,n) {return wallet4Shape(n) && recoveryCountersSame(o,n) && n.bonuses==o.bonuses && n.lastBonusAttempt==o.lastBonusAttempt &&
+    ((n.spent==o.spent && n.hints==o.hints && n.lastHint==o.lastHint && n.exchanges==o.exchanges && ((n.words==o.words && oneAdded(o.sentences,n.sentences)) || (n.sentences==o.sentences && oneAdded(o.words,n.words)) || n==o)) || (hintAdded(o,n) && recoveryBalance(o)>=5));}
+   function recoveryParent(o,n) {return n==o || (wallet4Shape(n) && recoveryCountersSame(o,n) && n.words==o.words && n.sentences==o.sentences && n.bonuses==o.bonuses && n.lastBonusAttempt==o.lastBonusAttempt && n.hints==o.hints && n.lastHint==o.lastHint && recoveryBalance(o)>0 && n.spent==o.spent+recoveryBalance(o) && n.exchanges.size()==o.exchanges.size()+1 && n.exchanges==o.exchanges.concat([n.exchanges[o.exchanges.size()]]) && n.exchanges[n.exchanges.size()-1].amount==recoveryBalance(o));}
   match /devices/{uid} {
    allow get: if signed() && (request.auth.uid == uid || (google() && (resource.data.family == '' || resource.data.family == request.auth.uid)));
    allow list: if google() && resource.data.family == request.auth.uid;
@@ -97,11 +105,87 @@ service cloud.firestore {
    allow read: if parent(family) || ownChild(family,child);
    allow create: if parent(family) && validMetadata(request.resource.data) && activeData(request.resource.data) && generation(request.resource.data)==0 &&
     request.resource.data.checkpointAccess=={'version':1,'legacy':false,'unlocked':1,'lastAttempt':''} && request.resource.data.wallet == {'version':1,'words':[],'sentences':[],'exchanges':[]} && request.resource.data.activity == false;
-   allow update: if (request.resource.data.get('checkpointAccess',null)==resource.data.get('checkpointAccess',null) && parent(family) && parentUpdate(resource.data,request.resource.data) && access(resource.data)==access(request.resource.data) && bonuses(resource.data.wallet)==bonuses(request.resource.data.wallet) && resource.data.wallet.get('lastBonusAttempt','')==request.resource.data.wallet.get('lastBonusAttempt','')) || (ownChild(family,child) && activeAfter(family,child) &&
+   allow update: if request.resource.data.wallet.get('lastRecovery','')!=resource.data.wallet.get('lastRecovery','') ? recoveryProfile() : ((parent(family) && request.resource.data.get('oralSequence',0)==resource.data.get('oralSequence',0) && request.resource.data.get('lastOral','')==resource.data.get('lastOral','') && (resource.data.wallet.version==4?recoveryParent(resource.data.wallet,request.resource.data.wallet):request.resource.data.wallet.version!=4) && request.resource.data.get('checkpointAccess',null)==resource.data.get('checkpointAccess',null) && parentUpdate(resource.data,request.resource.data) && access(resource.data)==access(request.resource.data) && bonuses(resource.data.wallet)==bonuses(request.resource.data.wallet) && resource.data.wallet.get('lastBonusAttempt','')==request.resource.data.wallet.get('lastBonusAttempt','')) || (ownChild(family,child) && activeAfter(family,child) &&
     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wallet','activity']) && request.resource.data.activity == true &&
-    childWallet(resource.data.wallet,request.resource.data.wallet) && rewardAccess(resource.data,request.resource.data.wallet)) || (ownChild(family,child) && activeAfter(family,child) && checkpointProfile());
+    childWallet(resource.data.wallet,request.resource.data.wallet) && rewardAccess(resource.data,request.resource.data.wallet)) || (ownChild(family,child) && activeAfter(family,child) && request.resource.data.get('checkpointAccess',{}).get('lastAttempt','')!=resource.data.get('checkpointAccess',{}).get('lastAttempt','') && checkpointProfile()) || (parent(family) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oralSequence','lastOral']) && oralNewProfile()));
    allow delete: if parent(family) && resource.data.get('deleting',false) == true;
 
+   function oralNewProfile() {
+    let o=resource.data;let n=request.resource.data;let c=getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)/checks/$(n.lastOral)).data;
+    return parent(family) && activeData(o) && n.diff(o).affectedKeys().hasOnly(['oralSequence','lastOral']) && n.oralSequence==o.get('oralSequence',0)+1 && c.rewardVersion==1 && c.sequence==n.oralSequence && c.status=='waiting' && c.id==n.lastOral && !exists(/databases/$(database)/documents/families/$(family)/children/$(child)/checks/$(n.lastOral));
+   }
+   function recoveryBase(w) {return w.version==4?w:{'version':4,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint',''),'bonuses':bonuses(w),'lastBonusAttempt':w.get('lastBonusAttempt',''),'returned':0,'restored':0,'recoveries':{},'lastRecovery':''};}
+   function assessmentState(w,e,c,i) {
+    let o=recoveryState(w,e.entry);let confirmed=c.grades[i.index*2]==0 && c.grades[i.index*2+1]==0;
+    let revoke=c.sequence>o.sequence && !confirmed && i.paid && e.entry in w.words && i.generation==o.generation && !o.revoked;
+    return {'generation':o.generation+(revoke?1:0),'revoked':revoke?true:o.revoked,'confirmed':c.sequence>o.sequence?confirmed:o.confirmed,'check':c.sequence>o.sequence?c.id:o.check,'sequence':c.sequence>o.sequence?c.sequence:o.sequence};
+   }
+   function recoveryPair(o,n,e,id,state,ret,rest) {
+    let w=recoveryBase(o.wallet);let v=n.wallet;
+    return (o.wallet.version!=1 || o.wallet.exchanges.size()==0) && n.diff(o).affectedKeys().hasOnly(['wallet','activity']) && n.activity==true && wallet4Shape(v) &&
+     v.words==w.words && v.sentences==w.sentences && v.exchanges==w.exchanges && v.spent==w.spent && v.hints==w.hints && v.lastHint==w.lastHint && v.bonuses==w.bonuses && v.lastBonusAttempt==w.lastBonusAttempt &&
+     v.returned==w.returned+ret && v.restored==w.restored+rest && v.lastRecovery==id && v.recoveries.diff(w.recoveries).affectedKeys().hasOnly([e.entry]) && v.recoveries[e.entry]==state && e.returned==ret && e.restored==rest;
+   }
+   function assessPair(o,n,e,id) {
+    let c=get(/databases/$(database)/documents/families/$(family)/children/$(child)/checks/$(e.source)).data;
+    let i=get(/databases/$(database)/documents/families/$(family)/children/$(child)/oralItems/$(e.source+'_'+e.entry)).data;
+    let s=assessmentState(o.wallet,e,c,i);let old=recoveryState(o.wallet,e.entry);
+    return parent(family) && id=='a_'+e.source+'_'+e.entry && c.rewardVersion==1 && c.status=='completed' && c.accessVersion==generation(o) && i.accessVersion==generation(o) && e.generation==i.generation &&
+     recoveryPair(o,n,e,id,s,s.generation>old.generation?10:0,0);
+   }
+   function restorePair(o,n,e,id) {
+    let path=/databases/$(database)/documents/families/$(family)/children/$(child)/wordRetakes/$(e.source);
+    let a=get(path).data;let next=getAfter(path).data;let old=recoveryState(o.wallet,e.entry);
+    let state={'generation':old.generation+1,'revoked':false,'confirmed':old.confirmed,'check':old.check,'sequence':old.sequence};
+    return ownChild(family,child) && id=='r_'+e.source && a.entry==e.entry && a.generation==e.generation && old.revoked && old.generation==e.generation && a.status=='active' && a.step==2 && a.accessVersion==generation(o) && next.status=='completed' && next.diff(a).affectedKeys().hasOnly(['status','updatedAt']) && next.updatedAt==request.time && recoveryPair(o,n,e,id,state,0,10);
+   }
+   function recoveryEventPair(o,n,e,id) {return e.keys().hasOnly(['type','source','entry','generation','returned','restored','accessVersion','updatedAt']) && known(e.entry) && e.accessVersion==generation(o) && e.updatedAt==request.time && ((e.type=='assess' && assessPair(o,n,e,id)) || (e.type=='restore' && restorePair(o,n,e,id)));}
+   function recoveryProfile() {let id=request.resource.data.wallet.lastRecovery;let ep=/databases/$(database)/documents/families/$(family)/children/$(child)/rewardEvents/$(id);return activeProfile(family,child) && activeAfter(family,child) && !exists(ep) && recoveryEventPair(resource.data,request.resource.data,getAfter(ep).data,id);}
+   match /oralItems/{id} {
+    function oralItem() {
+     let i=request.resource.data;let p=get(/databases/$(database)/documents/families/$(family)/children/$(child)).data;
+     let cp=/databases/$(database)/documents/families/$(family)/children/$(child)/checks/$(i.check);let c=getAfter(cp).data;
+     return i.keys().hasOnly(['check','entry','index','sequence','generation','paid','accessVersion']) && !exists(cp) && c.rewardVersion==1 && c.status=='waiting' && id==i.check+'_'+i.entry && i.index is int && i.index>=0 && i.index<c.entries.size() && c.entries[i.index]==i.entry && c.tasks[i.index*2].entry==i.entry && c.tasks[i.index*2+1].entry==i.entry && known(i.entry) && i.sequence==c.sequence && i.generation==recoveryState(p.wallet,i.entry).generation && i.paid==(i.entry in p.wallet.words) && i.accessVersion==generation(p);
+    }
+    allow read: if parent(family);
+    allow create: if parent(family) && activeProfile(family,child) && activeAfter(family,child) && oralItem();
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /rewardEvents/{id} {
+    allow read: if parent(family) || ownChild(family,child);
+    allow create: if activeProfile(family,child) && activeAfter(family,child) && recoveryEventPair(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data,getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)).data,request.resource.data,id);
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /wordRetakes/{id} {
+    function retakeStart() {
+     let a=request.resource.data;let p=get(/databases/$(database)/documents/families/$(family)/children/$(child)).data;let r=recoveryState(p.wallet,a.entry);
+     return id.matches('[A-Za-z0-9-]{1,80}') && a.keys().hasOnly(['entry','generation','source','targets','step','status','accessVersion','updatedAt']) && known(a.entry) && allowed(p,entryModule(a.entry)) && r.revoked && a.generation==r.generation && a.source in ['en','kk','ru'] && a.targets is list && a.targets.size()==2 && a.targets.toSet().size()==2 && a.targets.hasOnly(['en','kk','ru']) && !(a.source in a.targets) && a.status=='active' && a.step==0 && cpGeneration(a);
+    }
+    function retakeAnswer(a,n) {
+     let ep=/databases/$(database)/documents/families/$(family)/children/$(child)/wordRetakeAnswers/$(id+'_'+string(a.step));let e=getAfter(ep).data;
+     return a.step<2 && !exists(ep) && e.keys().hasOnly(['attempt','step','entry','target','clean','accessVersion','updatedAt']) && e.attempt==id && e.step==a.step && e.entry==a.entry && e.target==a.targets[a.step] && e.clean==true && cpGeneration(e) && n.step==a.step+1 && n.diff(a).affectedKeys().hasOnly(['step','updatedAt']);
+    }
+    function retakeChange() {
+     let a=resource.data;let n=request.resource.data;let pp=/databases/$(database)/documents/families/$(family)/children/$(child);
+     return a.status=='active' && cpGeneration(n) && ((a.step<2 && retakeAnswer(a,n)) || (n.diff(a).affectedKeys().hasOnly(['status','updatedAt']) && (n.status=='aborted' || (n.status=='completed' && a.step==2 && getAfter(pp).data.wallet.lastRecovery=='r_'+id && !exists(/databases/$(database)/documents/families/$(family)/children/$(child)/rewardEvents/$('r_'+id)) && restorePair(get(pp).data,getAfter(pp).data,getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)/rewardEvents/$('r_'+id)).data,'r_'+id)))));
+    }
+    allow read: if parent(family) || ownChild(family,child);
+    allow create: if cpWriter() && retakeStart();
+    allow update: if cpWriter() && resource.data.accessVersion==generation(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && retakeChange();
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
+   match /wordRetakeAnswers/{id} {
+    function retakeEvidence() {
+     let e=request.resource.data;let ap=/databases/$(database)/documents/families/$(family)/children/$(child)/wordRetakes/$(e.attempt);let a=get(ap).data;let n=getAfter(ap).data;
+     return id==e.attempt+'_'+string(e.step) && e.keys().hasOnly(['attempt','step','entry','target','clean','accessVersion','updatedAt']) && a.status=='active' && a.step<2 && e.step==a.step && e.entry==a.entry && e.target==a.targets[a.step] && e.clean==true && cpGeneration(e) && n.step==a.step+1 && n.diff(a).affectedKeys().hasOnly(['step','updatedAt']) && cpGeneration(n);
+    }
+    allow read: if parent(family) || ownChild(family,child);
+    allow create: if cpWriter() && retakeEvidence();
+    allow update: if false;
+    allow delete: if parent(family) && deletingProfile(family,child);
+   }
    function entriesInModule(ids,m) {let pattern={"1":"m1-r(00[1-9]|0[1-8][0-9]|090)","2":"m2-r(09[1-9]|1[0-7][0-9]|18[0-7])","3":"m3-r(18[8-9]|19[0-9]|2[0-7][0-9]|28[0-2])","4":"m4-r(28[3-9]|29[0-9]|3[0-8][0-9])","5":"m5-r(39[0-9]|4[0-7][0-9]|48[0-7])","6":"m6-r(48[8-9]|49[0-9]|5[0-8][0-9])","7":"m7-r(59[0-9]|6[0-7][0-9]|68[0-8])","8":"m8-r(689|69[0-9]|7[0-6][0-9]|77[0-1])","9":"m9-r(77[2-9]|7[8-9][0-9]|8[0-1][0-9]|82[0-9])"}[string(m)];return ids.join(',').matches('('+pattern+')(,('+pattern+'))*');}
    function moduleLessons(m) {return {"1":["m1-l1","m1-l2","m1-l3","m1-l4","m1-l5","m1-l6","m1-l7","m1-l8","m1-l9"],"2":["m2-l1","m2-l2","m2-l3","m2-l4","m2-l5","m2-l6","m2-l7","m2-l8","m2-l9","m2-l10"],"3":["m3-l1","m3-l2","m3-l3","m3-l4","m3-l5","m3-l6","m3-l7","m3-l8","m3-l9","m3-l10"],"4":["m4-l1","m4-l2","m4-l3","m4-l4","m4-l5","m4-l6","m4-l7","m4-l8","m4-l9","m4-l10","m4-l11"],"5":["m5-l1","m5-l2","m5-l3","m5-l4","m5-l5","m5-l6","m5-l7","m5-l8","m5-l9","m5-l10"],"6":["m6-l1","m6-l2","m6-l3","m6-l4","m6-l5","m6-l6","m6-l7","m6-l8","m6-l9","m6-l10","m6-l11"],"7":["m7-l1","m7-l2","m7-l3","m7-l4","m7-l5","m7-l6","m7-l7","m7-l8","m7-l9","m7-l10"],"8":["m8-l1","m8-l2","m8-l3","m8-l4","m8-l5","m8-l6","m8-l7","m8-l8","m8-l9"],"9":["m9-l1","m9-l2","m9-l3","m9-l4","m9-l5","m9-l6"]}[string(m)];}
    function cpWriter() {return ownChild(family,child) && activeAfter(family,child);}
@@ -117,7 +201,7 @@ service cloud.firestore {
    function cpPassed(a) {return a.status=='completed' && a.step==40 && a.cleanWords>=16 && a.cleanSentences>=16;}
    function cpClean(a) {return cpPassed(a) && a.cleanWords==20 && a.cleanSentences==20 && a.errors==0 && a.helped==0 && a.revealed==0;}
    function cpAccess(p,a,id) {let o=access(p);return {'version':1,'legacy':o.legacy,'unlocked':cpPassed(a)?(o.unlocked>a.module?o.unlocked:(a.module<9?a.module+1:9)):o.unlocked,'lastAttempt':id};}
-   function cpWallet(w,a,id) {let b=bonuses(w);return cpClean(a) && !(a.module in b)?{'version':3,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint',''),'bonuses':b.concat([a.module]),'lastBonusAttempt':id}:w;}
+   function cpWallet(w,a,id) {let b=bonuses(w);return cpClean(a) && !(a.module in b)?(w.version==4?{'version':4,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.spent,'hints':w.hints,'lastHint':w.lastHint,'bonuses':b.concat([a.module]),'lastBonusAttempt':id,'returned':w.returned,'restored':w.restored,'recoveries':w.recoveries,'lastRecovery':w.lastRecovery}:{'version':3,'words':w.words,'sentences':w.sentences,'exchanges':w.exchanges,'spent':w.get('spent',0),'hints':w.get('hints',{}),'lastHint':w.get('lastHint',''),'bonuses':b.concat([a.module]),'lastBonusAttempt':id}):w;}
    function cpProfilePair(o,n,a,id) {return n.diff(o).affectedKeys().hasOnly(['checkpointAccess','wallet','activity']) && n.activity==true && n.checkpointAccess==cpAccess(o,a,id) && n.wallet==cpWallet(o.wallet,a,id) && (o.wallet.version!=1 || o.wallet.exchanges.size()==0 || !cpClean(a));}
    function checkpointProfile() {
     let id=request.resource.data.checkpointAccess.lastAttempt;
@@ -253,7 +337,19 @@ service cloud.firestore {
    // Oral plans and grades are parent-only; the child receives a separate current prompt.
    match /checks/{session} {
     allow read: if parent(family);
-    allow create, update: if parent(family) && activeProfile(family,child) && activeAfter(family,child);
+    function newCheck() {
+     let c=request.resource.data;let p=getAfter(/databases/$(database)/documents/families/$(family)/children/$(child)).data;
+     return c.keys().hasOnly(['id','topic','tasks','entries','sequence','accessVersion','reviewVersion','rewardVersion','createdAt','status','step','grades']) && session.matches('[A-Za-z0-9-]{1,80}') && c.id==session && c.reviewVersion==1 && c.rewardVersion==1 && c.entries is list && c.entries.size()>0 && c.entries.size()<=15 && c.entries.toSet().size()==c.entries.size() && c.tasks.size()==c.entries.size()*2 && c.sequence==p.oralSequence && p.lastOral==session && c.sequence==get(/databases/$(database)/documents/families/$(family)/children/$(child)).data.get('oralSequence',0)+1 && c.accessVersion==generation(p) && c.status=='waiting' && c.step==0 && c.grades==[];
+    }
+    function newCheckChange() {
+     let o=resource.data;let n=request.resource.data;
+     return o.accessVersion==generation(get(/databases/$(database)/documents/families/$(family)/children/$(child)).data) && n.diff(o).affectedKeys().hasOnly(['status','step','grades']) &&
+      ((o.status in ['waiting','active'] && n.status=='cancelled' && n.step==o.step && n.grades==o.grades) ||
+       (o.status=='waiting' && n.status=='active' && n.step==0 && n.grades==[]) ||
+       (o.status=='active' && n.step==o.step+1 && n.step<=o.tasks.size() && n.grades.size()==o.grades.size()+1 && n.grades==o.grades.concat([n.grades[o.step]]) && n.grades[o.step] in [0,1] && n.status==(n.step==o.tasks.size()?'completed':'active')));
+    }
+    allow create: if parent(family) && activeProfile(family,child) && activeAfter(family,child) && (!('rewardVersion' in request.resource.data) || newCheck());
+    allow update: if parent(family) && activeProfile(family,child) && activeAfter(family,child) && (resource.data.get('rewardVersion',0)==1?newCheckChange():!('rewardVersion' in request.resource.data));
     allow delete: if parent(family) && deletingProfile(family,child);
    }
    match /checkLive/{slot} {

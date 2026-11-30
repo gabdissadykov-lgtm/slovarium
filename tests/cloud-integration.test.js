@@ -70,6 +70,7 @@ async function session(back,user,options={}){
  vm.runInNewContext(fs.readFileSync('review.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('checkpoint.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('oral-check.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('recovery.js','utf8'),context);
  let source=fs.readFileSync('cloud.js','utf8');
  for(const [name,key]of [['app','__app'],['auth','__auth'],['firestore','__firestore']])source=source.replace(`import('https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js')`,`Promise.resolve(${key})`);
  vm.runInNewContext(source,context);await settle();
@@ -203,6 +204,7 @@ test('deletion: child cannot start cleanup even if a parent confirmation is forc
 test('oral: two independent sessions, invitation, readiness, duplicate grade, F5, offline, history and profile cleanup',async()=>{
  const back=backend(),family='oral-parent',child='oral-child',uid='oral-anonymous-device-123456';
  back.docs.set(`families/${family}/children/${child}`,{name:'Әлия',wallet:model.emptyWallet(),activity:false});back.docs.set('devices/'+uid,{family,child});
+ back.docs.set(`families/${family}/children/${child}/results/m1-l1`,{signature:core.courseLessons['m1-l1'].signature,cards:{firstTryCorrect:20,errors:0,total:20}});
  const parent=await session(back,{uid:family,isAnonymous:false},{session:(()=>{const s=storage();s.setItem('slovarium.selectedChild',child);return s;})()}),kid=await session(back,{uid,isAnonymous:true});
  const e=parent.elements;e['check-topic'].value='1';e['check-count'].value='5';e['check-language'].value='en';
  e['check-form'].onsubmit({preventDefault(){}});await settle();
@@ -210,18 +212,18 @@ test('oral: two independent sessions, invitation, readiness, duplicate grade, F5
  assert.equal(state().status,'waiting');assert.equal(state().total,10);assert.equal(state().answer,undefined);
  const click=async(s,label)=>{const b=s.elements['check-current'].children.find(e=>e.textContent===label);assert.ok(b,label);await b.click();await settle();};
  await click(kid,'Начать');assert.equal(state().ready,true);await click(parent,'Начать проверку');assert.equal(state().status,'active');
- const grade=e['check-current'].children.find(e=>e.textContent==='Верно');grade.click();grade.click();await settle();assert.equal(state().step,1);
+ const grade=e['check-current'].children.find(e=>e.textContent==='Подтвердил');grade.click();grade.click();await settle();assert.equal(state().step,1);
  const secondParent=await session(back,{uid:family,isAnonymous:false},{session:parent.sessionStore});
- const b1=e['check-current'].children.find(e=>e.textContent==='Верно'),b2=secondParent.elements['check-current'].children.find(e=>e.textContent==='Верно');
+ const b1=e['check-current'].children.find(e=>e.textContent==='Подтвердил'),b2=secondParent.elements['check-current'].children.find(e=>e.textContent==='Подтвердил');
  await Promise.all([b1.click(),b2.click()]);await settle();assert.equal(state().step,2);
  const fresh=await session(back,{uid,isAnonymous:true});assert.equal(fresh.elements['check-current'].children[1].textContent,state().prompt);
- parent.context.navigator.onLine=false;parent.events.offline();await click(parent,'Верно');assert.equal(state().step,2);
+ parent.context.navigator.onLine=false;parent.events.offline();await click(parent,'Подтвердил');assert.equal(state().step,2);
  parent.context.navigator.onLine=true;parent.events.online();await settle();
- for(let i=2;i<10;i++)await click(parent,i===2?'С подсказкой':'Верно');
+ for(let i=2;i<10;i++)await click(parent,i===2?'Не подтвердил':'Подтвердил');
  assert.equal(state().status,'completed');const saved=[...back.docs.entries()].find(([p])=>p.includes('/checks/'))[1];assert.equal(saved.grades.length,10);
  const difficult=saved.tasks[2].entry,reviewPath=`families/${family}/children/${child}/review/words_${difficult}`;assert.ok(back.docs.has(reviewPath));assert.equal(back.docs.get(reviewPath).reasons[0],'oral');assert.equal(back.docs.get(reviewPath).failures,1);
- assert.ok(e['check-report'].children.some(e=>e.textContent==='С подсказкой: 1'));
- assert.deepEqual(back.docs.get(`families/${family}/children/${child}`).wallet,model.migrateWallet(model.emptyWallet()));
+ assert.ok(e['check-report'].children.some(e=>e.textContent==='Не подтвердил: 1'));
+ assert.equal(back.docs.get(`families/${family}/children/${child}`).wallet.returned,0);assert.equal(back.docs.get(`families/${family}/children/${child}`).wallet.words.length,0);
  await openChild(parent,'Әлия');buttonIn(e['child-profile-actions'],'Удалить ребёнка').click();await confirmDeletion(parent,'Әлия');
  assert.ok(![...back.docs.keys()].some(p=>p.startsWith(`families/${family}/children/${child}/`)));
 });
@@ -365,4 +367,58 @@ test('checkpoint cloud: concurrent clean attempts grant one bonus, offline finis
  for(const s of [first,second]){s.context.navigator.onLine=false;const plan=C.makePlan(1,core.courseEntries,{}),id=s.active.checkpoint.create(1,plan,results);assert.ok(id);for(let step=0;step<40;step++)assert.ok(s.active.checkpoint.record(id,{step,kind:step<20?'words':'sentences',entry:step<20?plan.wordIds[step]:plan.sentenceIds[step-20],clean:true,errors:0,helped:false,revealed:false}));assert.ok(s.active.checkpoint.complete(id));assert.equal(s.active.wallet.balance,0);assert.equal(s.active.checkpoint.access.unlocked,1);}
  for(const s of [first,second]){s.context.navigator.onLine=true;s.events.online();}for(let i=0;i<100;i++)await settle();
  assert.equal(back.docs.get(path).wallet.bonuses.length,1);assert.equal(back.docs.get(path).wallet.bonuses[0],1);assert.equal(back.docs.get(path).checkpointAccess.unlocked,2);assert.equal(first.active.wallet.balance,200);assert.equal(second.active.wallet.balance,200);
+});
+
+test('021 oral UI, one refund per word, debt, two-device retake, replay, stale generation and F5 archive',async()=>{
+ const back=backend(),family='recovery-parent',child='recovery-child',uid='recovery-device-123456789012345',path=`families/${family}/children/${child}`,entry=core.courseEntries[0].id;
+ let w=model.buyHint(model.addReward(model.emptyWallet(),'words',entry),entry,'kk',1);
+ back.docs.set(path,{name:'Әлия',wallet:w,activity:true});back.docs.set('devices/'+uid,{family,child});
+ const ss=storage();ss.setItem('slovarium.selectedChild',child);
+ const parent=await session(back,{uid:family,isAnonymous:false},{session:ss}),kid=await session(back,{uid,isAnonymous:true});
+ const oral=require('../oral-check'),tasks=oral.plan(core.courseEntries.slice(0,1),5,'en');
+ await parent.active.recovery.create('assessment-one','Module 1',tasks);await settle();
+ const click=async(s,text)=>{const b=s.elements['check-current'].children.find(x=>x.textContent===text);assert.ok(b,text);await b.onclick();await settle();};
+ await click(kid,'Начать');await click(parent,'Начать проверку');
+ await click(parent,'Не подтвердил');assert.equal(back.docs.get(path).wallet.returned,undefined);
+ await click(parent,'Не подтвердил');await settle();
+ w=back.docs.get(path).wallet;assert.equal(w.returned,10);assert.equal(model.withheld(w),5);assert.equal(model.balance(w),0);assert.equal(w.words.length,1);
+ assert.equal(back.docs.get(path+'/rewardEvents/a_assessment-one_'+entry).returned,10);
+ const s=back.docs.get(path+'/checks/assessment-one');parent.active.recovery.completed(s);await settle();assert.equal(back.docs.get(path).wallet.returned,10);
+ const kid2=await session(back,{uid,isAnonymous:true});
+ const start={kind:'words',entry,type:'start',source:'en',targets:['kk','ru']},stage=step=>({kind:'words',entry,type:'stage',step,clean:true});
+ kid.active.recovery.observe(start);kid2.active.recovery.observe(start);
+ kid.active.recovery.observe(stage(0));kid2.active.recovery.observe(stage(0));
+ kid.context.navigator.onLine=false;kid.events.offline();kid.active.recovery.observe(stage(1));
+ kid2.active.recovery.observe(stage(1));await settle();
+ assert.equal(back.docs.get(path).wallet.restored,10);assert.equal(model.balance(back.docs.get(path).wallet),5);
+ kid.context.navigator.onLine=true;kid.events.online();await settle();
+ assert.equal(back.docs.get(path).wallet.restored,10);assert.equal(model.recoveryState(back.docs.get(path).wallet,entry).generation,2);
+ const reopened=await session(back,{uid:family,isAnonymous:false},{session:ss});await settle();assert.equal(back.docs.get(path).wallet.returned,10);assert.equal(back.docs.get(path).wallet.restored,10);
+ const archive=await reopened.active.recovery.archive();assert.ok(archive.checks['assessment-one']);assert.equal(Object.keys(archive.rewardEvents).length,2);
+ await reopened.active.recovery.create('assessment-two','Module 1',tasks);await settle();
+ const c=back.docs.get(path+'/checks/assessment-two');back.docs.set(path+'/checks/assessment-two',{...c,status:'completed',step:2,grades:[0,1]});back.notify();await settle();
+ assert.equal(back.docs.get(path).wallet.returned,20);assert.equal(model.withheld(back.docs.get(path).wallet),5);
+ kid.active.recovery.observe(start);kid.active.recovery.observe({kind:'words',entry,type:'bad',reason:'help'});kid.active.recovery.observe(stage(0));kid.active.recovery.observe(stage(1));await settle();assert.equal(back.docs.get(path).wallet.restored,10);
+ back.controls.loseNextAck=true;kid.active.recovery.observe(start);kid.active.recovery.observe(stage(0));kid.active.recovery.observe(stage(1));await settle();kid.events.online();await settle();assert.equal(back.docs.get(path).wallet.restored,20);
+ assert.equal(await kid.active.wallet.buyHint(entry,'kk',2),true);await settle();assert.equal(model.balance(back.docs.get(path).wallet),0);
+ assert.equal(back.docs.get(path).wallet.words.length,1);assert.equal(back.docs.get(path).wallet.bonuses.length,0);
+});
+
+test('021 retake F5 aborts partial card, preserves queued finish, blocks revoked device and exchange race conserves debt',async()=>{
+ const back=backend(),family='retake-parent',child='retake-child',uid='retake-device-123456789012345',path=`families/${family}/children/${child}`,entry=core.courseEntries[0].id;
+ let w=model.addReward(model.emptyWallet(),'words',entry);w=model.assessWord(w,{entry,paid:true,generation:0},{id:'first',sequence:1},false,'a_first');
+ back.docs.set(path,{name:'Демо',wallet:w,activity:true,oralSequence:1,lastOral:'first'});back.docs.set('devices/'+uid,{family,child});
+ const a=await session(back,{uid,isAnonymous:true}),start={kind:'words',entry,type:'start',source:'en',targets:['kk','ru']},stage=step=>({kind:'words',entry,type:'stage',step,clean:true});
+ a.active.recovery.observe(start);a.active.recovery.observe(stage(0));await settle();
+ const partial=[...back.docs.entries()].find(([p])=>p.includes('/wordRetakes/'))[0];assert.equal(back.docs.get(partial).step,1);
+ const b=await session(back,{uid,isAnonymous:true},{local:a.local});await settle();assert.equal(back.docs.get(partial).status,'aborted');assert.equal(back.docs.get(path).wallet.restored,0);
+ b.active.recovery.observe(start);await settle();b.context.navigator.onLine=false;b.events.offline();b.active.recovery.observe(stage(0));b.active.recovery.observe(stage(1));
+ const c=await session(back,{uid,isAnonymous:true},{local:b.local});await settle();assert.equal(back.docs.get(path).wallet.restored,10);assert.equal(c.active.wallet.balance,10);
+ const ss=storage();ss.setItem('slovarium.selectedChild',child);const parent=await session(back,{uid:family,isAnonymous:false},{session:ss}),tasks=require('../oral-check').plan(core.courseEntries.slice(0,1),5,'en');
+ await parent.active.recovery.create('race-refund','Module 1',tasks);await settle();
+ const doc=back.docs.get(path+'/checks/race-refund'),finished={...doc,status:'completed',step:2,grades:[0,1]};back.docs.set(path+'/checks/race-refund',finished);
+ await Promise.all([parent.active.wallet.exchange(10),parent.active.recovery.completed(finished)]);back.notify();await settle();
+ w=back.docs.get(path).wallet;assert.equal(w.returned,20);assert.equal(w.restored,10);assert.equal(w.words.length,1);assert.equal(model.balance(w),0);assert.equal(model.withheld(w),w.spent);
+ c.active.recovery.observe(start);await settle();c.context.navigator.onLine=false;c.events.offline();c.active.recovery.observe(stage(0));c.active.recovery.observe(stage(1));
+ back.docs.set(path,{...back.docs.get(path),archived:true,accessVersion:1});back.notify();await settle();c.context.navigator.onLine=true;c.events.online();await settle();assert.equal(back.docs.get(path).wallet.restored,10);assert.equal(c.active.wallet.blocked,true);
 });

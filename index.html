@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Изучаем английский, казахский и русский по карточкам: девять тем, 829 записей и уроки по трём языкам.">
-<title>Словариум — три языка, один мир</title><link rel="stylesheet" href="styles.css"><script src="firebase-config.js" defer></script><script src="cloud-model.js" defer></script><script src="preparation.js" defer></script><script src="review.js" defer></script><script src="checkpoint.js" defer></script><script src="script.js" defer></script><script src="oral-check.js" defer></script><script src="cloud.js" defer></script>
+<title>Словариум — три языка, один мир</title><link rel="stylesheet" href="styles.css"><script src="firebase-config.js" defer></script><script src="cloud-model.js" defer></script><script src="preparation.js" defer></script><script src="review.js" defer></script><script src="checkpoint.js" defer></script><script src="script.js" defer></script><script src="recovery.js" defer></script>
+<script src="oral-check.js" defer></script><script src="cloud.js" defer></script>
 </head>
 <body>
 <header>
@@ -73,6 +74,7 @@
 <div class="wallet-heading"><h2 id="wallet-title">Мои $lovari</h2><button id="exchange-toggle" class="secondary" aria-expanded="false" aria-controls="exchange-panel">Обмен</button></div>
 <p id="wallet-balance" class="wallet-balance"></p>
 <div class="wallet-stats"><p id="wallet-words"></p><p id="wallet-sentences"></p><p id="wallet-earned"></p></div>
+<p id="wallet-recovery" class="hint" role="status"></p><ul id="wallet-recovery-history"></ul>
 <p id="wallet-bonuses" class="hint"></p><p id="wallet-hints" class="hint"></p><details id="hint-history-panel" hidden><summary>Купленные подсказки</summary><ul id="hint-history"></ul></details>
 <p id="wallet-intro" class="muted">$lovari начисляются за новые успешные прохождения.</p>
 <p class="muted">10 за слово · 20 за предложение. Без ошибок, один раз за задание.</p>

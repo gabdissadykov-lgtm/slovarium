@@ -3,7 +3,10 @@
 'use strict';
 const emptyWallet=()=>({version:1,words:[],sentences:[],exchanges:[]});
 const earned=w=>w.words.length*10+w.sentences.length*20+(w.bonuses?.length||0)*200;
-const balance=w=>earned(w)-(w.version>=2?w.spent:w.exchanges.reduce((sum,e)=>sum+e.amount,0));
+const netEarned=w=>earned(w)-(w.returned||0)+(w.restored||0);
+const spent=w=>w.version>=2?w.spent:w.exchanges.reduce((sum,e)=>sum+e.amount,0);
+const balance=w=>Math.max(0,netEarned(w)-spent(w));
+const withheld=w=>Math.max(0,spent(w)-netEarned(w));
 const migrateWallet=w=>w.version>=2?w:{...w,version:2,spent:w.exchanges.reduce((sum,e)=>sum+e.amount,0),hints:{},lastHint:''};
 const hintKey=(entry,lang,position)=>`${entry}_${lang}_${position}`;
 function buyHint(w,entry,lang,position){
@@ -13,8 +16,21 @@ function buyHint(w,entry,lang,position){
  if(balance(next)<5)throw Error('Для подсказки нужно 5 словари');
  return {...next,spent:next.spent+5,lastHint:key,hints:{...next.hints,[key]:{entry,lang,position}}};
 }
-function bonusWallet(w){const n=migrateWallet(w);return n.version===3?n:{...n,version:3,bonuses:[],lastBonusAttempt:''};}
+function bonusWallet(w){const n=migrateWallet(w);return n.version>=3?n:{...n,version:3,bonuses:[],lastBonusAttempt:''};}
 function checkpointBonus(w,module,attempt){if(!Number.isInteger(module)||module<1||module>9||typeof attempt!=='string'||!attempt)throw Error('Invalid bonus');const n=bonusWallet(w);return n.bonuses.includes(module)?n:{...n,bonuses:[...n.bonuses,module],lastBonusAttempt:attempt};}
+function recoveryState(w,entry){return w.recoveries?.[entry]||{generation:0,revoked:false,confirmed:false,check:'',sequence:0};}
+function recoveryWallet(w){const n=bonusWallet(w);return n.version===4?n:{...n,version:4,returned:0,restored:0,recoveries:{},lastRecovery:''};}
+function assessWord(w,item,check,confirmed,event){
+ const n=recoveryWallet(w),old=recoveryState(n,item.entry);
+ const revoke=check.sequence>old.sequence&&!confirmed&&item.paid&&n.words.includes(item.entry)&&item.generation===old.generation&&!old.revoked;
+ const state={...old,...(check.sequence>old.sequence?{confirmed,check:check.id,sequence:check.sequence}:{}),...(revoke?{generation:old.generation+1,revoked:true}:{})};
+ return {...n,returned:n.returned+(revoke?10:0),recoveries:{...n.recoveries,[item.entry]:state},lastRecovery:event};
+}
+function restoreWord(w,entry,generation,event){
+ const n=recoveryWallet(w),old=recoveryState(n,entry);
+ if(!old.revoked||old.generation!==generation)return n;
+ return {...n,restored:n.restored+10,recoveries:{...n.recoveries,[entry]:{...old,generation:old.generation+1,revoked:false}},lastRecovery:event};
+}
 function addReward(w,kind,id){
  if(!['words','sentences'].includes(kind))throw Error('Неверный тип награды');
  return w[kind].includes(id)?w:{...w,[kind]:[...w[kind],id]};
@@ -54,7 +70,7 @@ function beginDeletion(profile){
 function profileQueueKey(key,family,child){
  return key.startsWith('slovarium.pending:')&&key.replace(/:v\d+$/,'').endsWith(`:${family}:${child}`);
 }
-const api={emptyWallet,earned,balance,migrateWallet,bonusWallet,checkpointBonus,hintKey,buyHint,addReward,exchange,better,mergeResults,accessVersion,isActive,requireActive,participantName,archiveParticipant,beginDeletion,profileQueueKey};
+const api={emptyWallet,earned,netEarned,balance,withheld,spent,recoveryState,recoveryWallet,assessWord,restoreWord,migrateWallet,bonusWallet,checkpointBonus,hintKey,buyHint,addReward,exchange,better,mergeResults,accessVersion,isActive,requireActive,participantName,archiveParticipant,beginDeletion,profileQueueKey};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.SlovariumCloudModel=api;
 })(typeof window==='undefined'?globalThis:window);

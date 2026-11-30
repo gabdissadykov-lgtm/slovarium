@@ -8,14 +8,14 @@ function download(data){
  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download='slovarium-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function backup(){
+async function backup(){
  if(window.SlovariumOnline&&!active)throw Error('Откройте активный профиль ребёнка для сохранения копии.');
- if(active)return {format:'slovarium-backup',version:2,wallet:active.wallet.state,course:active.progress.data(),checkpoint:active.checkpoint?{version:1,access:active.checkpoint.access,attempts:active.checkpoint.attempts}:null};
+ if(active){const owner=active,recovery=owner.recovery?await owner.recovery.archive():{};if(active!==owner)throw Error('Профиль изменился. Откройте нужного ребёнка и повторите.');return {format:'slovarium-backup',version:3,wallet:owner.wallet.state,recovery,course:owner.progress.data(),checkpoint:owner.checkpoint?{version:1,access:owner.checkpoint.access,attempts:owner.checkpoint.attempts}:null};}
  const w=new core.SlovariWallet(localStorage);if(w.blocked)throw Error('Кошелёк недоступен. Копия не создана.');
  const raw=localStorage.getItem(core.courseStorageKey);
  return {format:'slovarium-backup',version:2,wallet:w.state,course:raw?JSON.parse(raw):{version:2,results:{}},checkpoint:JSON.parse(localStorage.getItem(window.SlovariumCheckpoint?.key)||'null')};
 }
-$('backup-export').addEventListener('click',()=>{try{download(backup());$('backup-status').textContent='Копия сохранена в файл. Храните её у родителя.';}catch(e){$('backup-status').textContent=e.message;}});
+$('backup-export').addEventListener('click',async()=>{try{download(await backup());$('backup-status').textContent='Копия сохранена в файл. Храните её у родителя.';}catch(e){$('backup-status').textContent=e.message;}});
 if(window.SlovariumOnline)startCloud().catch(e=>{$('account-status').textContent='Вход временно недоступен. '+friendly(e);$('retry-connection').hidden=false;});
 function friendly(e){
  if(e.code?.includes('permission-denied'))return 'Доступ запрещён. Проверьте профиль и правила доступа.';
@@ -63,7 +63,7 @@ async function startCloud(){
   oralStop?.();oralStop=null;
   if(purge&&selected)purgeProfileCache(selected);
   if(active){active.wallet.blocked=true;active.wallet.saved=false;}
-  active?.dispose?.();active=null;mounted=false;detailId=null;window.SlovariumUI?.detail?.(null);queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],checkpointOpen:''};importData=null;
+  active?.dispose?.();active=null;mounted=false;detailId=null;window.SlovariumUI?.detail?.(null);queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};importData=null;
   $('import-preview').hidden=true;$('import-file').value='';
   $('backup-export').disabled=true;closeEditors();
   profileListeners.forEach(stop=>stop());profileListeners=[];
@@ -88,7 +88,7 @@ async function startCloud(){
  }
  function repaint(){active?.repaint?.();window.SlovariumUI?.refreshHeader?.();}
  function persistQueue(){try{localStorage.setItem(queueKey,JSON.stringify({...queue,accessVersion:profileVersion}));queueDurable=true;}catch{queueDurable=false;status('Очередь не сохранена в браузере. Не закрывайте страницу до восстановления связи.');}}
- function queueCount(){return queue?queue.rewards.length+Object.keys(queue.results).length+Object.keys(queue.preparation||{}).length+(queue.review||[]).length+(queue.checkpoint||[]).length+(queue.study||[]).length:0;}
+ function queueCount(){return queue?queue.rewards.length+Object.keys(queue.results).length+Object.keys(queue.preparation||{}).length+(queue.review||[]).length+(queue.checkpoint||[]).length+(queue.study||[]).length+(queue.retakes||[]).length:0;}
  function syncStatus(){
   if(!active||active.wallet.blocked)return;
   active.wallet.saved=navigator.onLine&&queueCount()===0;
@@ -136,6 +136,7 @@ async function startCloud(){
     if(active!==owner)return;queue.review=queue.review.filter(e=>reviewAPI.eventId(e)!==reviewAPI.eventId(item));persistQueue();
    }
    while(queue.checkpoint?.length){const operation=queue.checkpoint[0];await saveCheckpoint(operation,ownerFamily,ownerChild,expected);if(active!==owner)return;queue.checkpoint.shift();persistQueue();}
+   while(queue.retakes?.length){const op=queue.retakes[0];await owner.recovery.save(op);if(active!==owner)return;queue.retakes.shift();persistQueue();}
    syncStatus();
   }catch(e){failed=true;fail(e);if(active)active.wallet.saved=false;repaint();}
   finally{flushing=false;if(active&&(active!==owner||!failed&&queueCount()))void flush();}
@@ -212,8 +213,9 @@ async function startCloud(){
   bindingVersion=deviceVersion;selected=id;try{sessionStorage.setItem('slovarium.selectedChild',id);}catch{}
   if(role==='parent')renderChildren();
   if(profileStop)profileStop();if(devicesStop)devicesStop();
-  profileStop=F.onSnapshot(childRef(family,id),snap=>{
+  profileStop=F.onSnapshot(childRef(family,id),{includeMetadataChanges:true},snap=>{
    if(token!==selectionToken)return;
+   if(snap.metadata?.hasPendingWrites){if(active?.recovery)active.recovery.confirmed=false;return;}
    if(!snap.exists()){revokeProfile('Профиль удалён или недоступен. Обратитесь к родителю.',{purge:true});return;}
    const data=snap.data();pendingProfileId=null;
    if(role==='parent'&&!children.some(c=>c.id===id))children.push({id,...data});
@@ -226,10 +228,11 @@ async function startCloud(){
    const firstMount=!mounted;
    if(firstMount)mountProfile(data);
    else{
-    const previous=active.wallet.earned;active.wallet.state=withHistory(data.wallet);if(active.checkpoint)active.checkpoint.access=checkpointAPI.accessOf(data);
-    if(active.wallet.earned>previous)active.wallet.message=`+${active.wallet.earned-previous} $lovari!`;
+    const previous=model.netEarned(active.wallet.state);active.wallet.state=withHistory(data.wallet);if(active.checkpoint)active.checkpoint.access=checkpointAPI.accessOf(data);
+    if(model.netEarned(active.wallet.state)>previous)active.wallet.message=`+${model.netEarned(active.wallet.state)-previous} $lovari!`;
     syncStatus();
    }
+   if(active?.recovery)active.recovery.confirmed=!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites;
    $('child-pairing').hidden=true;$('profile-tools').hidden=role!=='parent'||detailId!==selected;
    if(role==='parent'){renderDetails();if(!detailId){$('oral-check').hidden=true;$('backup-tools').hidden=true;}if(firstSnapshot)window.SlovariumUI?.open(restoreOnly?'settings-view':'child-profile-view');firstSnapshot=false;}
    try{if(role==='parent'&&sessionStorage.getItem('slovarium.openOral')===selected){sessionStorage.removeItem('slovarium.openOral');window.SlovariumUI?.open('child-profile-view');$('oral-check').scrollIntoView({behavior:'smooth'});}}catch{}
@@ -246,12 +249,14 @@ async function startCloud(){
  function mountProfile(data){
   mounted=true;profileVersion=model.accessVersion(data);
   queueKey=`slovarium.pending:${auth.currentUser.uid}:${family}:${selected}${profileVersion?`:v${profileVersion}`:''}`;
-  queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],checkpointOpen:''};
+  queue={rewards:[],results:{},preparation:{},review:[],checkpoint:[],study:[],retakes:[],retakeOpen:'',checkpointOpen:''};
   try{
    const old=JSON.parse(localStorage.getItem(queueKey)||'null');
    if(old){
     if((old.accessVersion??0)!==profileVersion||!Array.isArray(old.rewards)||!old.results||typeof old.results!=='object')throw Error('invalid queue');
     queue.rewards=(role==='child'?old.rewards:[]).filter(r=>['words','sentences'].includes(r.kind)&&(r.kind==='words'?core.courseEntries:core.assemblyTasks).some(t=>t.id===r.id));
+    queue.retakes=role==='child'?(old.retakes||[]).filter(o=>window.SlovariumRecovery?.validOp(o)):[];
+    if(role==='child'&&typeof old.retakeOpen==='string'&&old.retakeOpen&&!queue.retakes.some(o=>o.id===old.retakeOpen&&['finish','abort'].includes(o.type))&&window.SlovariumRecovery?.validOp({type:'abort',id:old.retakeOpen}))queue.retakes.push({type:'abort',id:old.retakeOpen});
     queue.results=role==='child'?cleanCourse({version:2,results:old.results}).results:{};
     if(checkpointAPI){queue.checkpoint=(old.checkpoint||[]).filter(validCheckpointOp);queue.study=(old.study||[]).filter(id=>core.courseLessons[id]);queue.checkpointOpen=typeof old.checkpointOpen==='string'?old.checkpointOpen:'';if(queue.checkpointOpen&&!queue.checkpoint.some(o=>o.id===queue.checkpointOpen&&['finish','abort'].includes(o.type)))queue.checkpoint.push({type:'abort',id:queue.checkpointOpen});queue.checkpointOpen='';}
     if(reviewAPI)queue.review=(old.review||[]).filter(e=>reviewAPI.validEvent(e,core.courseEntries)&&(role==='child'?e.reason!=='oral':e.reason==='oral'));
@@ -330,6 +335,10 @@ async function startCloud(){
    markStudy(id,result){const stamp=id+'_'+Boolean(result.cards)+'_'+Boolean(result.sentences);if(this.studySent.has(stamp)||!core.courseLessons[id]||!result.cards&&!result.sentences)return;this.studySent.add(stamp);if(!queue.study.includes(id))queue.study.push(id);persistQueue();void flush();}
   }:null;
   const progress=new OnlineProgress();active={wallet,progress,preparation,review,checkpoint,role,userUid:auth.currentUser.uid};owner=active;
+  if(window.SlovariumRecovery){
+   active.recovery=window.SlovariumRecovery.service({F,db,family,child:selected,role,core,model,wallet,review,progress,expected:profileVersion,isCurrent:()=>active===owner&&!wallet.blocked,setOpen:id=>{queue.retakeOpen=id;persistQueue();},enqueue:op=>{if(active!==owner||!window.SlovariumRecovery.validOp(op))return;queue.retakes.push(op);persistQueue();syncStatus();void flush();},onError:fail,onChange:repaint});
+   profileListeners.push(()=>owner.recovery.stop());
+  }
   if(role==='parent'&&data.wallet.version===1){
    const ownerFamily=family,ownerChild=selected,expectedVersion=profileVersion;
    void F.runTransaction(db,async tx=>{const ref=childRef(ownerFamily,ownerChild),snap=await tx.get(ref);if(!snap.exists())return;model.requireActive(snap.data(),expectedVersion);const w=snap.data().wallet;if(w.version===1)tx.update(ref,{wallet:model.migrateWallet(w)});}).catch(e=>{if(active===owner){wallet.message=friendly(e);repaint();}});
@@ -352,7 +361,7 @@ async function startCloud(){
    repaint();
   },fail));
   profileListeners.push(F.onSnapshot(F.collection(db,'families',family,'children',selected,'exchanges'),snap=>{historyDates={};for(const d of snap.docs){const at=d.data().at;if(at?.toDate)historyDates[d.id]=at.toDate().toISOString();}wallet.state=withHistory(wallet.state);repaint();},fail));
-  oralStop?.();oralStop=window.SlovariumOral.mount({F,db,family,child:selected,role,core,onError:fail,onCompleted:s=>{if(active!==owner||!review||s.reviewVersion!==1||s.status!=='completed')return;for(let i=0;i<s.grades.length;i++)if(s.grades[i]>0)review.send(reviewAPI.event('words',s.tasks[i].entry,s.id,'bad','oral','',i));}});
+  oralStop?.();oralStop=window.SlovariumOral.mount({F,db,family,child:selected,role,core,recovery:active.recovery,onError:fail,onCompleted:s=>{if(active===owner)owner.recovery?.completed(s);if(active!==owner||!review||s.reviewVersion!==1||s.status!=='completed')return;for(let i=0;i<s.grades.length;i++)if(s.grades[i]>0)review.send(reviewAPI.event('words',s.tasks[i].entry,s.id,'bad','oral','',i));}});
   syncStatus();void flush();
  }
  function validPreparation(id,value){return value&&['words','sentences'].includes(value.kind)&&typeof value.known==='boolean'&&id===`${value.kind}_${value.entry}`&&core.courseEntries.some(e=>e.id===value.entry);}
@@ -417,7 +426,7 @@ async function startCloud(){
    });
    const cacheClean=purgeProfileCache(id);
    // All child-owned collections, including oral assessment history.
-   for(const name of ['results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy']){
+   for(const name of ['results','exchanges','checks','checkLive','preparation','reviewEvents','review','checkpointAnswers','checkpoints','moduleStudy','oralItems','rewardEvents','wordRetakes','wordRetakeAnswers']){
     while(true){
      const snap=await F.getDocsFromServer(F.query(F.collection(db,'families',ownerFamily,'children',id,name),F.limit(100)));
      if(!snap.docs.length)break;
@@ -534,7 +543,9 @@ async function startCloud(){
   const value=JSON.parse(await file.text());
   if(selected!==ownerChild||family!==ownerFamily||detailId!==ownerChild)return;
   const checker=new core.SlovariWallet({getItem:()=>JSON.stringify(value.wallet)});
-  if(value.format!=='slovarium-backup'||![1,2].includes(value.version)||checker.blocked)throw Error('Файл не является корректной копией Словариума');
+  if(value.format!=='slovarium-backup'||![1,2,3].includes(value.version)||checker.blocked)throw Error('Файл не является корректной копией Словариума');
+  if(checker.state.version===4)throw Error('Копия содержит возвраты и подтверждения. Это архив: перенос такого кошелька запрещён.');
+  if(value.version===3)throw Error('Это облачный архив истории. Для переноса подходят только прежние локальные копии без возвратов и бонусов.');
   if(checker.state.bonuses?.length)throw Error('Бонусы итоговых проверок из копии не переносятся. Сохрани копию; пройди итог в этом профиле.');
   const course=cleanCourse(value.course);importData={wallet:checker.state,course};
   const hashBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({words:[...checker.state.words].sort(),sentences:[...checker.state.sentences].sort(),exchanges:checker.state.exchanges})));
