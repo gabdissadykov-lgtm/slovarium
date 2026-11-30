@@ -101,6 +101,11 @@
 
 ## Текущая точка работы: частичная локальная реализация 020
 
+RELEASE RESULT 2026-11-30: 020 is published. Firebase Console confirmed active rules Today 6:20 PM in slovarium-ee1c4/(default). Implementation a38017a was fast-forwarded into main and pushed through c02890d. HTTPS downloads of index.html, styles.css, script.js, preparation.js, review.js, checkpoint.js, firebase-config.js, cloud-model.js, oral-check.js and cloud.js all matched local bytes. Sandbox DNS failed; authorized network verification succeeded. 99 tests passed, one emulator test skipped this run (previous real emulator run passed). Remaining: manual file/F5, 375px, two independent HTTPS sessions, physical phone, live exchange/checkpoint races and device revocation. Next: perform those checks without changing real family data. Earlier pending-release entries below are historical. Final release documentation is included in the authorized accompanying commit.
+
+
+Push 020 выполнен 30.11.2026: origin/main обновлён с a493915 до c02890d, включая реализацию a38017a. Правила уже активны. Выполняется проверка фактической публикации Netlify; успех push не считается подтверждением клиента.
+
 Перенос 020 в main подготовлен 30.11.2026: fetch origin прошёл, main/origin/main до переноса совпадали на a493915. Коммит 1933943 сохраняет согласование выпуска, повторные проверки и факт публикации правил. git switch main и git merge --ff-only release/020-checkpoints выполнены успешно, без конфликтов; локальный main содержит всю реализацию a38017a. Следующий шаг — согласованный push origin main, затем HTTPS-сверка десяти публичных файлов клиента. Сам push и Netlify ещё не подтверждены.
 
 ВЫПУСК 020, 30.11.2026: владелец ответил «запускай» на объединённый вопрос о публикации правил, переносе ветки в main и КОММИТЕ И ПУШЕ. Правила успешно опубликованы в Firebase Console slovarium-ee1c4/(default): активная версия Today • 6:20 PM, сообщение Success: Published changes can take up to a minute to propagate. Это подтверждение UI; клиент ещё не выпущен. Следующий шаг — сохранить документацию, перенести готовую ветку в main, выполнить согласованный push и побайтово проверить Netlify.

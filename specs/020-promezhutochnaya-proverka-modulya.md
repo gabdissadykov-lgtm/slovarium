@@ -1,5 +1,7 @@
 # 020. Промежуточная проверка перед следующим модулем
 
+Release 2026-11-30: rules active; implementation a38017a pushed to main through c02890d. All ten public client files verified byte-for-byte over HTTPS. Remaining live checks are listed in README.
+
 Статус 30.11.2026: реализация сохранена в release/020-checkpoints; 99 тестов прошли, правила ранее прошли настоящий эмулятор. Владелец подтвердил выпуск ответом «запускай». Правила опубликованы (Today • 6:20 PM); перенос клиента в main и сверка Netlify выполняются. Живые проверки, указанные в README, остаются незавершёнными.
 
 ### Схема реализации (зафиксирована до кода)
