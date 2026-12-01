@@ -68,3 +68,23 @@ input{max-width:100%;padding:12px;border:1px solid var(--control);border-radius:
 }
 
 .module-tabs button[aria-pressed="true"]:hover:not(:disabled),.material-rating button[aria-pressed="true"]:hover:not(:disabled){background:var(--primary-hover);color:#fff}
+
+/* 023: a continuous dictionary, independent of scored exercises. */
+.dictionary-list{display:grid;gap:16px;margin:24px 0}
+.dictionary-entry{padding:24px;border:1px solid var(--line);border-radius:14px;background:#fff;min-width:0}
+.dictionary-languages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.dictionary-language{min-width:0}.dictionary-language p{margin:0 0 8px;overflow-wrap:anywhere}
+.dictionary-language>p:first-child{font-size:14px;color:var(--muted)}.dictionary-word{font-size:22px;font-weight:600}.dictionary-ipa{color:var(--muted)}
+.dictionary-entry summary{min-height:44px;padding:12px 0;cursor:pointer;color:var(--primary)}.dictionary-entry details p{margin:8px 0}
+.dictionary-masks{display:flex;flex-wrap:wrap;gap:12px}
+
+.dictionary-masks [aria-pressed="true"]{background:var(--primary);color:#fff}
+.dictionary-masks button[aria-pressed="true"]:hover:not(:disabled){background:var(--primary-hover);color:#fff}
+@media(max-width:639px){.dictionary-languages{grid-template-columns:minmax(0,1fr);gap:16px}.dictionary-entry{padding:20px}.dictionary-masks{flex-direction:column}.dictionary-masks button{width:100%}.dictionary-language button{width:100%}}
+
+/* 024: three stages; training belongs to study, rewards to checks. */
+.module-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.module-tabs button{min-width:0;text-align:left;padding:16px;white-space:normal;overflow-wrap:break-word}
+.module-tabs strong{display:block;font:inherit;margin-bottom:8px}.module-tabs span{display:block;font-size:14px;font-weight:400;line-height:1.5}
+.study-practice{margin:24px 0;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}.study-practice h3{margin:0 0 8px}.study-practice p{margin:8px 0}.study-practice button{margin-top:8px}
+@media(max-width:639px){.module-tabs{grid-template-columns:minmax(0,1fr)}.module-tabs button{padding:16px;font-size:16px}.study-practice{padding:16px}.study-practice button{width:100%}}

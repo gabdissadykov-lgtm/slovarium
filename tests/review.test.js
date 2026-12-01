@@ -41,26 +41,36 @@ function mounted(store=storage()){
  for(const f of ['review.js','preparation.js','script.js'])vm.runInContext(fs.readFileSync(f,'utf8'),context);return {e,store,context};
 }
 function word(e,wrong=false){const item=core.courseEntries.find(x=>x[e.word.lang].word===e.word.textContent&&x[e.word.lang].example===e.example.textContent);for(let j=0;j<2;j++){const correct=item[e.options.children[0].lang].word+(item[e.options.children[0].lang].ipa?' /'+item[e.options.children[0].lang].ipa+'/':'');const b=e.options.children.find(b=>wrong?b.textContent!==correct:b.textContent===correct);b.click();if(wrong)return;}e.advance.click();}
-test('mounted review: manual materials, two clean free sessions, no score/wallet/self-assessment mutation and reopening',()=>{
- const {e,store}=mounted();e.modules.children[0].click();e['material-repeat'].click();e['material-repeat'].click();e['module-review'].click();assert.match(e['review-count'].textContent,/1/);e['review-start'].click();assert.match(e['lesson-mode'].textContent,/Повторение/);word(e);assert.match(e['complete-note'].textContent,/Самостоятельно: 1/);e.restart.click();word(e);assert.match(e['complete-note'].textContent,/Закреплено сейчас: 1/);
+test('mounted review: legacy difficulties, two clean free sessions, no score/wallet/self-assessment mutation and reopening',()=>{
+ const initial=storage();send(new R.LocalReview(initial,core.courseEntries),'legacy','manual','manual');const {e,store}=mounted(initial);e.modules.children[0].click();e['module-review'].click();assert.match(e['review-count'].textContent,/1/);e['review-start'].click();assert.match(e['lesson-mode'].textContent,/Работа над ошибками/);word(e);assert.match(e['complete-note'].textContent,/Самостоятельно: 1/);e.restart.click();word(e);assert.match(e['complete-note'].textContent,/Закреплено сейчас: 1/);
  const r=new R.LocalReview(store,core.courseEntries);assert.equal(r.state['words_m1-r001'].successes.length,2);assert.equal(new core.SlovariWallet(store).balance,0);assert.deepEqual(JSON.parse(store.getItem(core.courseStorageKey)).results,{});assert.equal(store.getItem('slovarium.preparation.v1'),null);
- e['complete-home'].click();assert.equal(e['review-start'].disabled,true);e['review-materials'].click();e['material-repeat'].click();assert.equal(new R.LocalReview(store,core.courseEntries).state['words_m1-r001'].successes.length,0);
+ e['complete-home'].click();assert.equal(e['review-start'].disabled,true);e['review-materials'].click();assert.equal(e['material-repeat'],undefined);assert.equal(new R.LocalReview(store,core.courseEntries).state['words_m1-r001'].successes.length,2);
 });
 test('ordinary failed card is recorded immediately before early exit; practice errors do not create a new difficulty',()=>{
- const {e,store}=mounted();e.modules.children[0].click();e['module-check'].click();e['course-lessons'].children[0].click();word(e,true);assert.equal(Object.keys(new R.LocalReview(store,core.courseEntries).state).length,1);e['back-home'].click();e['module-practice'].click();e['practice-start'].click();word(e,true);assert.equal(Object.keys(new R.LocalReview(store,core.courseEntries).state).length,1);
+ const {e,store}=mounted();e.modules.children[0].click();e['module-check'].click();e['course-lessons'].children[0].click();word(e,true);assert.equal(Object.keys(new R.LocalReview(store,core.courseEntries).state).length,1);e['back-home'].click();e['module-materials'].click();e['practice-start'].click();word(e,true);assert.equal(Object.keys(new R.LocalReview(store,core.courseEntries).state).length,1);
 });
 
 test('short mounted sentence review: exact count, free full sample, honest result, no paid controls and fresh clean restart',()=>{
- const {e,store}=mounted();e.modules.children[0].click();e['material-kind'].value='sentences';e['material-kind'].events.change();e['material-repeat'].click();e['module-review'].click();e['review-kind'].value='sentences';e['review-kind'].events.change();e['review-start'].click();assert.match(e.progress.textContent,/1 из 1/);assert.equal(e['paid-hint'].hidden,true);
+ const initial=storage();new R.LocalReview(initial,core.courseEntries).send(R.event('sentences','m1-r001','previous-error','bad','error'));const {e,store}=mounted(initial);e.modules.children[0].click();e['module-review'].click();e['review-kind'].value='sentences';e['review-kind'].events.change();e['review-start'].click();assert.match(e.progress.textContent,/1 из 1/);assert.equal(e['paid-hint'].hidden,true);
  e['practice-help'].click();assert.equal(e['sentence-advance'].hidden,false);e['sentence-advance'].click();assert.match(e['complete-note'].textContent,/Выполнено 1 из 1/);assert.match(e['complete-note'].textContent,/показан ответ: 1/);assert.equal(new R.LocalReview(store,core.courseEntries).state['sentences_m1-r001'].successes.length,0);assert.equal(new core.SlovariWallet(store).balance,0);
  e.restart.click();assert.match(e.progress.textContent,/1 из 1/);assert.equal(e['paid-hint'].hidden,true);e['practice-stop'].click();assert.match(e['complete-note'].textContent,/Выполнено 0 из 1/);
 });
 
 test('all modules expose independent word/sentence review lists and helpful history; second clean attempt offers optional help',()=>{
- const {e,store}=mounted();for(let i=0;i<9;i++){e.modules.children[i].click();e['module-review'].click();assert.equal(e['review-panel'].hidden,false);assert.equal(e['review-start'].disabled,true);e['back-modules'].click();}
- e.modules.children[0].click();e['material-repeat'].click();e['module-review'].click();e['review-start'].click();word(e);e.restart.click();assert.equal(e['practice-help'].hidden,true);assert.equal(e['review-open-help'].hidden,false);e['review-open-help'].click();assert.equal(e['practice-help'].hidden,false);e['practice-help'].click();e.advance.click();assert.match(e['complete-note'].textContent,/с помощью: 1/);assert.equal(new R.LocalReview(store,core.courseEntries).state['words_m1-r001'].successes.length,0);
+ const initial=storage(),{e,store}=mounted(initial);for(let i=0;i<9;i++){e.modules.children[i].click();e['module-review'].click();assert.equal(e['review-panel'].hidden,false);assert.equal(e['review-start'].disabled,true);e['back-modules'].click();}
+ const r=new R.LocalReview(store,core.courseEntries);send(r,'previous-error');const fresh=mounted(store).e;for(const k of Object.keys(e))e[k]=fresh[k];e.modules.children[0].click();e['module-review'].click();e['review-start'].click();word(e);e.restart.click();assert.equal(e['practice-help'].hidden,true);assert.equal(e['review-open-help'].hidden,false);e['review-open-help'].click();assert.equal(e['practice-help'].hidden,false);e['practice-help'].click();e.advance.click();assert.match(e['complete-note'].textContent,/с помощью: 1/);assert.equal(new R.LocalReview(store,core.courseEntries).state['words_m1-r001'].successes.length,0);
  e['complete-home'].click();assert.ok(e['review-list'].children.some(x=>x.textContent.includes('История повторения')));
 });
 test('parent summary is read-only and separates difficulty from self-assessment and scores',()=>{
  const r=new R.LocalReview(storage(),core.courseEntries);send(r,'initial');const box=new Element();R.summary({createElement:()=>new Element()},box,r,core.courseModules,core.courseEntries);assert.match(box.textContent,/Учебное закрепление/);assert.match(box.textContent,/слова: 1/);assert.match(box.textContent,/История повторения/);assert.equal(box.children.some(x=>x.events.click),false);
+});
+
+test('sentence check mistakes are added automatically before exit and survive F5 without paying',()=>{
+ const {e,store}=mounted();e.modules.children[0].click();e['module-check'].click();e['course-lessons'].children[0].click();
+ for(let n=0;n<10;n++)word(e);assert.equal(new core.SlovariWallet(store).balance,100);e['to-sentences'].click();
+ const task=core.tasksFor('m1-l1').find(t=>t.text===e['sentence-text'].textContent);assert.ok(task);
+ e['sentence-options'].children.find(b=>b.textContent!==task.answer).click();
+ const record=new R.LocalReview(store,core.courseEntries).state['sentences_'+task.id];assert.ok(record);assert.equal(record.successes.length,0);assert.equal(new core.SlovariWallet(store).balance,100);
+ e['back-home'].click();e['module-review'].click();e['review-kind'].value='sentences';e['review-kind'].events.change();assert.match(e['review-count'].textContent,/1/);
+ const fresh=mounted(store).e;fresh.modules.children[0].click();fresh['module-review'].click();fresh['review-kind'].value='sentences';fresh['review-kind'].events.change();assert.match(fresh['review-count'].textContent,/1/);assert.equal(new core.SlovariWallet(store).balance,100);
 });

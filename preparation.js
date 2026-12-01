@@ -16,19 +16,51 @@ class LocalPreparation{
  emit(){for(const fn of this.listeners)fn();}
  get message(){return this.saved?'Подготовка сохранена в этом браузере':'Отметки не сохранены. Хранилище браузера недоступно.';}
 }
-function mount({document:doc,entries,lessons,tasks,modules,store,onRepeat}){
+function mount({document:doc,entries,lessons,tasks,modules,store}){
  const $=id=>doc.getElementById(id),listeners=[],names={en:'English',kk:'Қазақша',ru:'Русский'};
  let moduleId=1,kind='words',lessonId='',language='en',onlyLearning=false,index=0,revealed=false,order=null,target='kk',picked=[],feedback='',poolKey=null,poolOrder=[],actionNote='';
  function listen(id,event,fn){$(id).addEventListener(event,fn);listeners.push(()=>$(id).removeEventListener?.(event,fn));}
+ const masks=new Set(),opened=new Set(),expanded=new Set(),lessonSelection=new Map();
  function items(){let list=lessonId?lessons[lessonId]?.entries||[]:entries.filter(e=>e.moduleId===moduleId);list=list.filter(e=>!onlyLearning||!store.getKnown(kind,e.id));if(order)list=[...list].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));return list;}
- function reset(){actionNote='';index=0;revealed=false;picked=[];feedback='';order=null;poolKey=null;}
+ function reset(){opened.clear();expanded.clear();actionNote='';index=0;revealed=false;picked=[];feedback='';order=null;poolKey=null;}
  function line(parent,text,lang){const p=doc.createElement('p');p.textContent=text;if(lang)p.lang=lang;parent.append(p);return p;}
+ function renderDictionary(){
+  const box=$('dictionary-list');box.replaceChildren();
+  const all=lessonId?lessons[lessonId]?.entries||[]:entries.filter(e=>e.moduleId===moduleId),list=all;
+  $('material-position').textContent=`Слова: ${list.length} из ${all.length}`;
+  for(const lang of ['en','kk','ru']){const b=$('dictionary-mask-'+lang);b.textContent=(masks.has(lang)?'Открыть ':'Прикрыть ')+({en:'английский',kk:'казахский',ru:'русский'}[lang]);b.setAttribute('aria-pressed',String(masks.has(lang)));b.disabled=!masks.has(lang)&&masks.size===2;}
+  for(const item of list){
+   const row=doc.createElement('article');row.className='dictionary-entry';row.dataset.entry=item.id;
+   const columns=doc.createElement('div');columns.className='dictionary-languages';
+   for(const lang of ['en','kk','ru']){
+    const cell=doc.createElement('div');cell.className='dictionary-language';line(cell,{en:'Английский',kk:'Қазақша',ru:'Русский'}[lang]);
+    if(masks.has(lang)&&!opened.has(item.id+'_'+lang)){
+     const b=doc.createElement('button');b.type='button';b.className='secondary';b.textContent='Показать '+({en:'английский',kk:'казахский',ru:'русский'}[lang]);b.setAttribute('aria-label',b.textContent+' · слово '+(all.indexOf(item)+1));
+     b.addEventListener('click',()=>{opened.add(item.id+'_'+lang);cell.replaceChildren();line(cell,{en:'Английский',kk:'Қазақша',ru:'Русский'}[lang]);word(cell,item,lang);});cell.append(b);
+    }else word(cell,item,lang);
+    columns.append(cell);
+   }
+   row.append(columns);
+   const details=doc.createElement('details'),title=doc.createElement('summary');title.textContent='Примеры и примечания';details.append(title);details.open=expanded.has(item.id);
+   for(const lang of ['en','kk','ru'])if(item[lang].example)line(details,`${names[lang]}: ${item[lang].example}`,lang);
+   if(item.source?.note)line(details,item.source.note);
+   details.addEventListener('toggle',()=>{if(details.open)expanded.add(item.id);else expanded.delete(item.id);});row.append(details);box.append(row);
+  }
+ }
+ function word(cell,item,lang){const p=line(cell,item[lang].word,lang);p.className='dictionary-word';if(lang==='en'&&item.en.ipa){const ipa=line(cell,`/${item.en.ipa}/`,'en');ipa.className='dictionary-ipa';}}
  function render(){
+  const lesson=lessons[lessonId];$('practice-start').disabled=!lesson;
+  $('practice-selection').textContent=lesson?`Урок ${lesson.number} · ${kind==='words'?'слова':'предложения'}`:'Выбери конкретный урок выше, чтобы потренироваться.';
+  const dictionary=kind==='words';
+  for(const id of ['dictionary-controls','dictionary-list'])$(id).hidden=!dictionary;
+  for(const id of ['material-filter-label','material-filter-help','material-status','material-card','material-reveal-actions','material-assessment','material-navigation','material-extra'])$(id).hidden=dictionary;
+  $('material-source-label').hidden=true;
+  $('material-target-label').hidden=dictionary;
+  if(dictionary){$('material-build').hidden=true;renderDictionary();return;}
   const list=items();index=Math.min(index,Math.max(0,list.length-1));const item=list[index],card=$('material-card');card.replaceChildren();
   $('material-status').textContent=(actionNote? actionNote+' ':'')+store.message;
   $('material-position').textContent=item?`${index+1} из ${list.length} · ${kind==='words'?'слова':'предложения'}`:'Всё отмечено как «Знаю переводы». Вернись к списку всех материалов.';
   $('material-source-label').hidden=kind!=='words';$('material-target-label').hidden=kind!=='sentences';
-  if($('material-repeat'))$('material-repeat').disabled=!item;
   for(const id of ['material-reveal','material-learning','material-known','material-next','material-prev'])$(id).disabled=!item;
   $('material-prev').disabled=!item||index===0;$('material-next').disabled=!item||index===list.length-1;
   $('material-build').hidden=kind!=='sentences'||!item;
@@ -59,9 +91,8 @@ function mount({document:doc,entries,lessons,tasks,modules,store,onRepeat}){
   for(const lesson of Object.values(lessons).filter(l=>l.module===moduleId)){const o=doc.createElement('option');o.value=lesson.id;o.textContent=`Урок ${lesson.number} · ${lesson.sections.join(', ')}`;$('material-lesson').append(o);}
   $('material-lesson').value=lessonId;
  }
- if($('material-repeat')&&onRepeat)listen('material-repeat','click',()=>{const item=items()[index];if(item){onRepeat(kind,item.id);$('material-status').textContent='Добавлено в повторение. '+store.message;}});
  listen('material-kind','change',()=>{kind=$('material-kind').value;reset();render();});
- listen('material-lesson','change',()=>{lessonId=$('material-lesson').value;reset();render();});
+ listen('material-lesson','change',()=>{lessonId=$('material-lesson').value;lessonSelection.set(moduleId,lessonId);reset();render();});
  listen('material-language','change',()=>{language=$('material-language').value;revealed=false;render();});
  listen('material-filter','change',()=>{onlyLearning=$('material-filter').value==='learning';reset();render();});
  listen('material-target','change',()=>{target=$('material-target').value;picked=[];feedback='';render();});
@@ -71,8 +102,9 @@ function mount({document:doc,entries,lessons,tasks,modules,store,onRepeat}){
  listen('material-shuffle','click',()=>{order=items().map(e=>e.id);for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}index=0;picked=[];revealed=false;render();});
  listen('material-clear','click',()=>{picked=[];feedback='';render();});
  listen('material-check','click',()=>{const item=items()[index];if(!item)return;const tr=tasks.find(t=>t.id===item.id).translations[target],tokens=tr.text.trim().split(/\s+/);const normalize=s=>s.toLowerCase().replace(/[.,!?;:«»"']/g,'').replace(/\s+/g,' ').trim();feedback=picked.length===tokens.length&&tr.variants.some(v=>normalize(v)===normalize(picked.map(i=>tokens[i]).join(' ')))?'Верно! Это подготовка, без монет.':'Попробуй ещё раз или посмотри образец.';render();});
+ for(const lang of ['en','kk','ru'])listen('dictionary-mask-'+lang,'click',()=>{if(masks.has(lang))masks.delete(lang);else if(masks.size<2)masks.add(lang);opened.clear();$('dictionary-mask-status').textContent=masks.size===2?'Один язык остаётся открытым.':'Можно прикрыть один или два языка.';render();});
  const stop=store.watch(render);
- return {open(id){if(moduleId!==id){moduleId=id;lessonId='';reset();}controls();render();},destroy(){stop();listeners.forEach(fn=>fn());}};
+ return {open(id){if(moduleId!==id||!lessonSelection.has(id)){moduleId=id;lessonId=lessonSelection.get(id)??Object.values(lessons).find(l=>l.module===id)?.id??'';lessonSelection.set(id,lessonId);reset();}controls();render();},selection(){return {lesson:lessonId,kind};},destroy(){stop();listeners.forEach(fn=>fn());}};
 }
 function renderSummary(doc,container,store,modules,entries){
  container.replaceChildren();const title=doc.createElement('h2');title.textContent='Подготовка';container.append(title);

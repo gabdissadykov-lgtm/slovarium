@@ -5009,7 +5009,7 @@ function mount(online=null) {
     if(!practice){moduleTab='check';progress.select({mode:'course',module:selectedModule,lesson:id,screen});}render();
   }
   function showLessons() {
-    if(checkpointMode){if(checkpointAttempt&&checkpointStore.attempts[checkpointAttempt]?.status==='active')checkpointStore.complete(checkpointAttempt,true);checkpointMode=false;moduleTab='check';}else if(practice)moduleTab=reviewMode?'review':'practice';practice=false;reviewMode=false;helpId=null;
+    if(checkpointMode){if(checkpointAttempt&&checkpointStore.attempts[checkpointAttempt]?.status==='active')checkpointStore.complete(checkpointAttempt,true);checkpointMode=false;moduleTab='check';}else if(practice)moduleTab=reviewMode?'review':'materials';practice=false;reviewMode=false;helpId=null;
     game.home();screen='lessons';progress.select({mode:'course',module:selectedModule,lesson:progress.selection.lesson,screen});render();
   }
   function showTopics() {
@@ -5052,7 +5052,7 @@ function mount(online=null) {
     online.repaint=renderWallet;renderWallet();return;
   }
   ui?.onView(()=>cancelHint());
-  if(prepAPI&&prepStore)materialUI=prepAPI.mount({document,entries:courseEntries,lessons:courseLessons,tasks:assemblyTasks,modules:courseModules,store:prepStore,onRepeat:(kind,entry)=>reviewStore?.send(reviewAPI.event(kind,entry,reviewAPI.sessionId(),'manual','manual'))});
+  if(prepAPI&&prepStore)materialUI=prepAPI.mount({document,entries:courseEntries,lessons:courseLessons,tasks:assemblyTasks,modules:courseModules,store:prepStore});
   if(reviewAPI&&reviewStore)reviewUI=reviewAPI.mount({document,store:reviewStore,entries:courseEntries,onMaterials:()=>{moduleTab='materials';render();},onStart:startReview});
   function startReview(kind,ids){
     if(!ids.length)return;const first=Object.values(courseLessons).find(l=>l.entries.some(e=>e.id===ids[0]));start(first.id,{practice:true,kind:'words'});reviewMode=true;practiceKind=kind;moduleTab='review';
@@ -5075,8 +5075,8 @@ function mount(online=null) {
   }
   listen($('checkpoint-start'),'click',startCheckpoint);listen($('checkpoint-next'),'click',checkpointSentences);
   listen($('checkpoint-repeat'),'click',()=>{checkpointMode=false;practice=false;moduleTab='review';game.home();screen='lessons';render();});
-  for(const [id,tab]of [['module-materials','materials'],['module-practice','practice'],['module-check','check'],['module-review','review']])listen($(id),'click',()=>{moduleTab=tab;game.home();screen='lessons';practice=false;render();});
-  listen($('practice-start'),'click',()=>start($('practice-lesson').value,{practice:true,kind:$('practice-kind').value||'words'}));
+  for(const [id,tab]of [['module-materials','materials'],['module-check','check'],['module-review','review']])listen($(id),'click',()=>{moduleTab=tab;game.home();screen='lessons';practice=false;render();});
+  listen($('practice-start'),'click',()=>{const selection=materialUI?.selection();if(selection?.lesson)start(selection.lesson,{practice:true,kind:selection.kind});});
   listen($('practice-to-check'),'click',()=>start(game.category));
   listen($('practice-stop'),'click',()=>{if(!practice)return;if(checkpointMode){checkpointStopped=true;checkpointStore.complete(checkpointAttempt,true);}practiceCompleted=game.phase==='sentences'?game.sentenceGame.index+(game.sentenceGame.phase==='translated'?1:0):game.index+(game.phase==='feedback'&&game.correct?1:0);practiceStopped=true;game.phase=game.phase==='sentences'?'sentence-complete':'complete';render();});
   listen($('review-open-help'),'click',()=>{const id=game.phase==='sentences'?game.sentenceGame.task.id:game.entry.id;reviewHelpOpen.add(id);render();});
@@ -5119,12 +5119,9 @@ function mount(online=null) {
     }
     $('review-panel').hidden=moduleTab!=='review';
     if(inLessons&&moduleTab==='review')reviewUI?.open(selectedModule);
-    $('materials-panel').hidden=moduleTab!=='materials';$('practice-panel').hidden=moduleTab!=='practice';$('check-mode-note').hidden=moduleTab!=='check';
-    for(const [id,tab]of [['module-materials','materials'],['module-practice','practice'],['module-check','check'],['module-review','review']])$(id).setAttribute('aria-pressed',String(tab===moduleTab));
+    $('materials-panel').hidden=moduleTab!=='materials';$('practice-panel').hidden=moduleTab!=='materials';$('check-mode-note').hidden=moduleTab!=='check';
+    for(const [id,tab]of [['module-materials','materials'],['module-check','check'],['module-review','review']])$(id).setAttribute('aria-pressed',String(tab===moduleTab));
     if(inLessons)materialUI?.open(selectedModule);
-    const trainingLesson=$('practice-lesson').value;$('practice-lesson').replaceChildren();
-    for(const lesson of Object.values(courseLessons).filter(l=>l.module===selectedModule)){const option=document.createElement('option');option.value=lesson.id;option.textContent=`Урок ${lesson.number} · ${lesson.entries.length} записей`;$('practice-lesson').append(option);}
-    $('practice-lesson').value=courseLessons[trainingLesson]?.module===selectedModule?trainingLesson:(Object.values(courseLessons).find(l=>l.module===selectedModule)?.id||'');
     $('modules').hidden=inLessons;$('course-lessons').hidden=!inLessons||moduleTab!=='check';$('back-modules').hidden=!inLessons;
     $('catalog-hero').hidden=inLessons;
     $('catalog-title').textContent=inLessons && selected?selected.name:'Выбери тему';
@@ -5234,7 +5231,7 @@ function mount(online=null) {
     renderCatalog();renderBuilder();renderProgress();
     const home=game.phase==='home',sentenceMode=game.phase==='sentences'||game.phase==='sentence-complete';
     const complete=game.phase==='complete'||game.phase==='sentence-complete';
-    $('lesson-mode').textContent=checkpointMode?'Итог модуля · без обычных наград':reviewMode?'Повторение · бесплатно':practice?'Тренировка · без монет':'Проверка · награды за ответы без ошибок';
+    $('lesson-mode').textContent=checkpointMode?'Итог модуля · без обычных наград':reviewMode?'Работа над ошибками · без монет':practice?'Тренировка · без монет':'Проверка на монеты · новые ответы без ошибок';
     $('practice-actions').hidden=!practice||home||complete;
     $('practice-to-check').hidden=!practice||!complete||reviewMode||checkpointMode;
     $('checkpoint-next').hidden=true;$('checkpoint-repeat').hidden=true;
@@ -5252,8 +5249,8 @@ function mount(online=null) {
     $('language-steps').hidden=home||complete||sentenceMode;
     if(home) { $(screen==='lessons'?'catalog-title':'home-title').focus();return; }
     const course=courseLessons[game.category],count=game.deck.length;
-    $('back-home').textContent='К урокам';$('complete-home').textContent='К урокам';
-    $('topic').textContent=checkpointMode?`Итог модуля · ${courseModules.find(m=>m.id===selectedModule).name}`:reviewMode?`Повторение · ${courseModules.find(m=>m.id===selectedModule).name}`:course?.name || categories[game.category].name;
+    $('back-home').textContent=practice&&!reviewMode&&!checkpointMode?'К изучению':'К урокам';$('complete-home').textContent=practice&&!reviewMode&&!checkpointMode?'К изучению':'К урокам';
+    $('topic').textContent=checkpointMode?`Итог модуля · ${courseModules.find(m=>m.id===selectedModule).name}`:reviewMode?`Работа над ошибками · ${courseModules.find(m=>m.id===selectedModule).name}`:course?.name || categories[game.category].name;
     $('progress-bar').max=count*2;
     $('progress').textContent=complete?`${count} из ${count} понятий`:`Слово ${game.index+1} из ${count} · этап ${game.stage+1} из 2`;
     $('progress-bar').value=complete?count*2:game.index*2+game.stage;
@@ -5274,7 +5271,7 @@ function mount(online=null) {
       $('assistance-result').textContent=sentenceMode?`Без помощи: ${score.independentTranslations}; с помощью: ${score.assistedTranslations}; показан ответ: ${score.revealedTranslations}.`:'';
       $('errors-result').textContent=`Ошибок: ${score.errors}`;
       if(practice){const finished=practiceStopped?practiceCompleted:count;$('progress').textContent=`Выполнено ${finished} из ${count} заданий`;$('progress-bar').value=finished*2;$('complete-title').textContent=practiceStopped?'Тренировка завершена':'Тренировка пройдена';$('complete-note').textContent=`Без монет. Образец использован: ${practiceUses}. Результаты проверки не изменены.`;$('unlock-message').hidden=true;$('to-sentences').hidden=true;$('restart').textContent='Повторить тренировку';}
-      if(reviewMode){$('complete-title').textContent='Повторение завершено';$('complete-note').textContent=`Выполнено ${reviewDone.size} из ${count}. Самостоятельно: ${reviewClean}; с помощью: ${[...reviewDone].filter(id=>reviewHelp.has(id)&&!reviewShown.has(id)).length}; показан ответ: ${[...reviewDone].filter(id=>reviewShown.has(id)).length}; с ошибками без помощи: ${[...reviewDone].filter(id=>!reviewHelp.has(id)&&!reviewShown.has(id)).length-reviewClean}. Закреплено сейчас: ${Object.values(reviewStore.state).filter(r=>reviewDone.has(r.entry)&&r.kind===practiceKind&&r.successes.length===2).length}. Без монет.`;$('restart').textContent='Новое занятие';}
+      if(reviewMode){$('complete-title').textContent='Работа над ошибками завершена';$('complete-note').textContent=`Выполнено ${reviewDone.size} из ${count}. Самостоятельно: ${reviewClean}; с помощью: ${[...reviewDone].filter(id=>reviewHelp.has(id)&&!reviewShown.has(id)).length}; показан ответ: ${[...reviewDone].filter(id=>reviewShown.has(id)).length}; с ошибками без помощи: ${[...reviewDone].filter(id=>!reviewHelp.has(id)&&!reviewShown.has(id)).length-reviewClean}. Закреплено сейчас: ${Object.values(reviewStore.state).filter(r=>reviewDone.has(r.entry)&&r.kind===practiceKind&&r.successes.length===2).length}. Без монет.`;$('restart').textContent='Новое занятие';}
       if(checkpointMode){
         const a=checkpointStore.attempts[checkpointAttempt],wordsOnly=game.phase==='complete'&&!checkpointStopped;
         $('checkpoint-next').hidden=!wordsOnly;$('restart').hidden=wordsOnly;$('checkpoint-repeat').hidden=wordsOnly;

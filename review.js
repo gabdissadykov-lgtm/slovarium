@@ -52,7 +52,10 @@ function mount({document:doc,store,entries,onStart,onMaterials}){
  const $=id=>doc.getElementById(id),stops=[];let moduleId=1;
  function listen(id,fn){$(id).addEventListener('click',fn);stops.push(()=>$(id).removeEventListener('click',fn));}
  function render(){const kind=$('review-kind').value||'words',done=$('review-filter').value==='done',list=Object.values(store.state).filter(r=>r.kind===kind&&(r.successes.length===2)===done&&entries.some(e=>e.id===r.entry&&e.moduleId===moduleId));
-  $('review-status').textContent=store.message;$('review-list').replaceChildren();$('review-empty').hidden=Boolean(list.length);$('review-count').textContent=`${done?'Закреплено':'Нужно повторить'}: ${list.length}`;
+  $('review-status').textContent=store.message;
+  const origin=$('review-origin-note');if(origin){const reasons=list.flatMap(r=>r.reasons);origin.hidden=!reasons.some(r=>r==='oral'||r==='manual');origin.textContent=reasons.includes('oral')?'Здесь также есть задания, которые нужно повторить после проверки с родителем.': 'В списке сохранены и слова, отмеченные для повторения раньше.';}
+  $('review-empty').textContent=store.seen===false?'Загружаем задания…':done?'Пока нет закреплённых заданий.':'Здесь пока нет ошибок для повторения. Задания появятся автоматически после проверки.';
+  $('review-list').replaceChildren();$('review-empty').hidden=Boolean(list.length);$('review-count').textContent=`${done?'Закреплено':'Нужно повторить'}: ${list.length}`;
   for(const r of list){const p=doc.createElement('p'),e=entries.find(e=>e.id===r.entry);p.textContent=`${e.en.word} · ${r.successes.length===2?'Закреплено':r.successes.length+' из 2'} · ${r.reasons.map(k=>reasons[k]).join(', ')}`;$('review-list').append(p);appendHistory(doc,$('review-list'),store,r);}
   $('review-start').disabled=!choose(store.state,entries,moduleId,kind,10).length||store.blocked===true;
  }
