@@ -44,3 +44,27 @@ input{max-width:100%;padding:12px;border:1px solid var(--control);border-radius:
 #review-list summary{min-height:44px;padding:12px 0;cursor:pointer}#review-list details{padding-bottom:8px}
 .report-card-preview{padding:16px;border:1px solid #cbd5e1;border-radius:16px;margin:16px 0}.report-card-preview label{display:flex;align-items:center;min-height:44px;gap:8px}.report-card-preview input{width:24px}.report-card-preview img{display:block;width:100%;max-width:540px;height:auto;margin:16px auto;border-radius:12px}.report-card-preview button{margin:4px 0}
 .card-export-actions select{width:100%;min-height:44px;font:inherit;padding:10px 12px;border:1px solid var(--control);border-radius:10px;background:#fff;color:var(--ink)}
+
+/* 022: separate reading, optional self-assessment and navigation. */
+.material-assessment{margin-top:24px;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.material-assessment h3{margin:0 0 8px}.material-assessment p{margin:0}
+.material-rating [aria-pressed="true"]{border-color:var(--primary);background:var(--primary);color:#fff}
+.material-extra{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:639px){
+ button{max-width:100%}
+ .primary,.secondary,.text-button{white-space:normal;overflow-wrap:break-word;height:auto}
+ .builder-actions{flex-direction:column;align-items:stretch}
+ .builder-actions>*{flex:0 1 auto;min-width:44px;max-width:100%}
+ .material-navigation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .material-assessment{padding:16px}
+ .module-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .module-tabs button{white-space:normal;font-size:16px;padding:12px 8px}
+ .material-filters label,.material-filters select{min-width:0;max-width:100%}
+ .wallet-heading{flex-wrap:wrap}
+ .wallet-heading>button{width:100%}
+ #app-nav{grid-column:1/-1;grid-row:3;flex-wrap:wrap}
+ .nav-button{white-space:normal}
+ .profile-button{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+}
+
+.module-tabs button[aria-pressed="true"]:hover:not(:disabled),.material-rating button[aria-pressed="true"]:hover:not(:disabled){background:var(--primary-hover);color:#fff}

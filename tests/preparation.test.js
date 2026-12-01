@@ -24,6 +24,12 @@ test('all modules have materials; language, lesson, revealed translations, self-
  const {e,store}=session();for(let i=0;i<9;i++){e.modules.children[i].click();assert.equal(e['module-hub'].hidden,false);assert.equal(e['materials-panel'].hidden,false);assert.equal(e['course-lessons'].hidden,true);assert.ok(e['material-card'].textContent);e['back-modules'].click();}
  e.modules.children[0].click();e['material-language'].value='kk';e['material-language'].events.change();assert.ok(e['material-card'].children.some(p=>p.lang==='kk'));
  e['material-reveal'].click();assert.match(e['material-card'].textContent,/English:|Русский:/);e['material-known'].click();assert.equal(JSON.parse(store.getItem(prep.key))['words_m1-r001'].known,true);assert.ok(Object.values(JSON.parse(store.getItem(prep.key))).some(v=>v.known));
+ assert.equal(e['material-known'].attributes['aria-pressed'],'true');
+ const restored=session(store);restored.e.modules.children[0].click();assert.equal(restored.e['material-known'].attributes['aria-pressed'],'true');
+ restored.e['material-learning'].click();assert.equal(JSON.parse(store.getItem(prep.key))['words_m1-r001'].known,false);assert.equal(restored.e['material-learning'].attributes['aria-pressed'],'true');
+ restored.e['material-next'].click();assert.match(restored.e['material-position'].textContent,/2 из/);assert.equal(restored.e['material-known'].attributes['aria-pressed'],'false');assert.equal(restored.e['material-learning'].attributes['aria-pressed'],'false');
+ e['material-filter'].value='learning';e['material-filter'].events.change();const marked=e['material-card'].children.find(p=>p.lang==='kk');assert.ok(marked);e['material-known'].click();assert.match(e['material-status'].textContent,/Твоя отметка.*знаю переводы/);assert.notEqual(e['material-card'].children.find(p=>p.lang==='kk').textContent,marked.textContent);
+ e['material-filter'].value='all';e['material-filter'].events.change();
  e['material-kind'].value='sentences';e['material-kind'].events.change();e['material-reveal'].click();assert.match(e['material-card'].textContent,/Қазақша:/);assert.match(e['material-card'].textContent,/Русский:/);assert.equal(e['material-build'].hidden,false);e['material-pool'].children[0].click();assert.equal(e['material-answer'].children.length,1);e['material-clear'].click();assert.equal(e['material-answer'].children.length,0);
  assert.equal(new core.SlovariWallet(store).balance,0);assert.deepEqual(JSON.parse(store.getItem(core.courseStorageKey)).results,{});
 });
