@@ -51,14 +51,14 @@
 
 Функция реализована шестью последовательными шагами. Коммиты реализации:
 
-1. История занятий — [25a43b9](https://github.com/gabdissadykov-lgtm/slovarium/commit/25a43b9).
-2. Отчёт за месяц — [ee593b7](https://github.com/gabdissadykov-lgtm/slovarium/commit/ee593b7).
-3. Три самых освоенных модуля — [c562e75](https://github.com/gabdissadykov-lgtm/slovarium/commit/c562e75).
-4. Ежедневный семейный рейтинг — [0645a36](https://github.com/gabdissadykov-lgtm/slovarium/commit/0645a36).
-5. Карточки для публикации — [eaf0e2e](https://github.com/gabdissadykov-lgtm/slovarium/commit/eaf0e2e).
-6. Сохранение и отправка — [f74c52e](https://github.com/gabdissadykov-lgtm/slovarium/commit/f74c52e).
+1. [x] История занятий — [25a43b9](https://github.com/gabdissadykov-lgtm/slovarium/commit/25a43b9).
+2. [x] Отчёт за месяц — [ee593b7](https://github.com/gabdissadykov-lgtm/slovarium/commit/ee593b7).
+3. [x] Три самых освоенных модуля — [c562e75](https://github.com/gabdissadykov-lgtm/slovarium/commit/c562e75).
+4. [x] Ежедневный семейный рейтинг — [0645a36](https://github.com/gabdissadykov-lgtm/slovarium/commit/0645a36).
+5. [x] Карточки для публикации — [eaf0e2e](https://github.com/gabdissadykov-lgtm/slovarium/commit/eaf0e2e).
+6. [x] Сохранение и отправка — [f74c52e](https://github.com/gabdissadykov-lgtm/slovarium/commit/f74c52e).
 
-Все шесть опубликованы. Описания ниже сохраняют результаты проверок соответствующих выпусков; последующие уточнения приведены в общей приёмке. Публикация реализации не означает завершения приёмки. Общая проверка вынесена отдельно и не является седьмым шагом реализации.
+Все шесть опубликованы. Отметки подтверждают реализацию и отдельные коммиты; оставшиеся дополнительные проверки приёмки не закрываются автоматически. Описания ниже сохраняют результаты проверок соответствующих выпусков; последующие уточнения приведены в общей приёмке. Общая проверка вынесена отдельно и не является седьмым шагом реализации.
 
 #### Шаг 1. История занятий
 
