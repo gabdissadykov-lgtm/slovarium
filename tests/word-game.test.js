@@ -106,8 +106,12 @@ test('DOM unified topics: nine choices, lesson selection, flip, return and resto
 });
 function wordLabel(v){return v.word+(v.ipa?` /${v.ipa}/`:'');}
 
-test('local files, UTF-8 and no external resources or network APIs',()=>{
- const html=fs.readFileSync('index.html','utf8');
+test('local files, UTF-8 and only the approved Tailwind CDN resource',()=>{
+ const originalHtml=fs.readFileSync('index.html','utf8');
+ const tailwindTag='<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>';
+ assert.equal(originalHtml.split(tailwindTag).length-1,1);
+ assert.ok(originalHtml.slice(originalHtml.indexOf('<head>'),originalHtml.indexOf('</head>')).includes(tailwindTag));
+ const html=originalHtml.replace(tailwindTag,'');
  for(const [,path] of html.matchAll(/(?:src|href)="([^"]+)"/g))assert.ok(fs.existsSync(path));
  const source=fs.readFileSync('script.js','utf8'),css=fs.readFileSync('styles.css','utf8');
  assert.ok(!/https?:\/\/|fetch\s*\(|XMLHttpRequest|WebSocket|@import/.test(html+source+css));
