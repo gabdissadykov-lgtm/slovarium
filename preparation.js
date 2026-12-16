@@ -18,18 +18,22 @@ class LocalPreparation{
 }
 function mount({document:doc,entries,lessons,tasks,modules,store}){
  const $=id=>doc.getElementById(id),listeners=[],names={en:'English',kk:'Қазақша',ru:'Русский'};
+ let wordsOpen=false,wordIndex=0,gesture=null;
  let moduleId=1,kind='words',lessonId='',language='en',onlyLearning=false,index=0,revealed=false,order=null,target='kk',picked=[],feedback='',poolKey=null,poolOrder=[],actionNote='';
  function listen(id,event,fn){$(id).addEventListener(event,fn);listeners.push(()=>$(id).removeEventListener?.(event,fn));}
  const masks=new Set(),opened=new Set(),expanded=new Set(),lessonSelection=new Map();
  function items(){let list=lessonId?lessons[lessonId]?.entries||[]:entries.filter(e=>e.moduleId===moduleId);list=list.filter(e=>!onlyLearning||!store.getKnown(kind,e.id));if(order)list=[...list].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));return list;}
- function reset(){opened.clear();expanded.clear();actionNote='';index=0;revealed=false;picked=[];feedback='';order=null;poolKey=null;}
+ function reset(){wordIndex=0;opened.clear();expanded.clear();actionNote='';index=0;revealed=false;picked=[];feedback='';order=null;poolKey=null;}
  function line(parent,text,lang){const p=doc.createElement('p');p.textContent=text;if(lang)p.lang=lang;parent.append(p);return p;}
  function renderDictionary(){
   const box=$('dictionary-list');box.replaceChildren();
   const all=lessonId?lessons[lessonId]?.entries||[]:entries.filter(e=>e.moduleId===moduleId),list=all;
-  $('material-position').textContent=`Слова: ${list.length} из ${all.length}`;
+  wordIndex=Math.min(wordIndex,Math.max(0,list.length-1));
+  $('word-carousel').hidden=!wordsOpen||kind!=='words';
+  $('dictionary-position').textContent=list.length?`${wordIndex+1} из ${list.length}`:'Нет слов';
+  for(const id of ['dictionary-prev','dictionary-next'])$(id).disabled=list.length<2;
   for(const lang of ['en','kk','ru']){const b=$('dictionary-mask-'+lang);b.textContent=(masks.has(lang)?'Открыть ':'Прикрыть ')+({en:'английский',kk:'казахский',ru:'русский'}[lang]);b.setAttribute('aria-pressed',String(masks.has(lang)));b.disabled=!masks.has(lang)&&masks.size===2;}
-  for(const item of list){
+  for(const item of list.slice(wordIndex,wordIndex+1)){
    const row=doc.createElement('article');row.className='dictionary-entry';row.dataset.entry=item.id;
    const columns=doc.createElement('div');columns.className='dictionary-languages';
    for(const lang of ['en','kk','ru']){
@@ -50,8 +54,10 @@ function mount({document:doc,entries,lessons,tasks,modules,store}){
  function word(cell,item,lang){const p=line(cell,item[lang].word,lang);p.className='dictionary-word';if(lang==='en'&&item.en.ipa){const ipa=line(cell,`/${item.en.ipa}/`,'en');ipa.className='dictionary-ipa';}}
  function render(){
   const lesson=lessons[lessonId];$('practice-start').disabled=!lesson;
-  $('practice-selection').textContent=lesson?`Урок ${lesson.number} · ${kind==='words'?'слова':'предложения'}`:'Выбери конкретный урок выше, чтобы потренироваться.';
+  $('study-read').textContent=kind==='words'?'Посмотреть слова':'Посмотреть предложения';
+  $('practice-selection').textContent=lesson?`Урок ${lesson.number} · ${kind==='words'?'слова':'предложения'}`:'Весь модуль доступен для чтения. Для тренировки выбери урок.';
   const dictionary=kind==='words';
+  $('word-carousel').hidden=!dictionary||!wordsOpen;
   for(const id of ['dictionary-controls','dictionary-list'])$(id).hidden=!dictionary;
   for(const id of ['material-filter-label','material-filter-help','material-status','material-card','material-reveal-actions','material-assessment','material-navigation','material-extra'])$(id).hidden=dictionary;
   $('material-source-label').hidden=true;
@@ -91,7 +97,7 @@ function mount({document:doc,entries,lessons,tasks,modules,store}){
   for(const lesson of Object.values(lessons).filter(l=>l.module===moduleId)){const o=doc.createElement('option');o.value=lesson.id;o.textContent=`Урок ${lesson.number} · ${lesson.sections.join(', ')}`;$('material-lesson').append(o);}
   $('material-lesson').value=lessonId;
  }
- listen('material-kind','change',()=>{kind=$('material-kind').value;reset();render();});
+ listen('material-kind','change',()=>{wordsOpen=false;kind=$('material-kind').value;reset();render();});
  listen('material-lesson','change',()=>{lessonId=$('material-lesson').value;lessonSelection.set(moduleId,lessonId);reset();render();});
  listen('material-language','change',()=>{language=$('material-language').value;revealed=false;render();});
  listen('material-filter','change',()=>{onlyLearning=$('material-filter').value==='learning';reset();render();});
@@ -103,8 +109,20 @@ function mount({document:doc,entries,lessons,tasks,modules,store}){
  listen('material-clear','click',()=>{picked=[];feedback='';render();});
  listen('material-check','click',()=>{const item=items()[index];if(!item)return;const tr=tasks.find(t=>t.id===item.id).translations[target],tokens=tr.text.trim().split(/\s+/);const normalize=s=>s.toLowerCase().replace(/[.,!?;:«»"']/g,'').replace(/\s+/g,' ').trim();feedback=picked.length===tokens.length&&tr.variants.some(v=>normalize(v)===normalize(picked.map(i=>tokens[i]).join(' ')))?'Верно! Это подготовка, без монет.':'Попробуй ещё раз или посмотри образец.';render();});
  for(const lang of ['en','kk','ru'])listen('dictionary-mask-'+lang,'click',()=>{if(masks.has(lang))masks.delete(lang);else if(masks.size<2)masks.add(lang);opened.clear();$('dictionary-mask-status').textContent=masks.size===2?'Один язык остаётся открытым.':'Можно прикрыть один или два языка.';render();});
+ function moveWord(delta){const count=(lessonId?lessons[lessonId]?.entries||[]:entries.filter(e=>e.moduleId===moduleId)).length;if(!count)return;wordIndex=(wordIndex+delta+count)%count;renderDictionary();}
+ for(const [id,delta]of [['dictionary-prev',-1],['dictionary-next',1]])listen(id,'click',()=>moveWord(delta));
+ listen('dictionary-list','pointerdown',event=>{
+  if(event.isPrimary===false||event.button>0||event.target?.closest?.('button,summary,details,a,input,select'))return;
+  gesture={id:event.pointerId,x:event.clientX,y:event.clientY};
+ });
+ listen('dictionary-list','pointercancel',()=>{gesture=null;});
+ listen('dictionary-list','pointerup',event=>{
+  const start=gesture;gesture=null;if(!start||start.id!==event.pointerId)return;
+  const dx=event.clientX-start.x,dy=event.clientY-start.y;
+  if(Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.5)moveWord(dx<0?1:-1);
+ });
  const stop=store.watch(render);
- return {open(id){if(moduleId!==id||!lessonSelection.has(id)){moduleId=id;lessonId=lessonSelection.get(id)??Object.values(lessons).find(l=>l.module===id)?.id??'';lessonSelection.set(id,lessonId);reset();}controls();render();},selection(){return {lesson:lessonId,kind};},destroy(){stop();listeners.forEach(fn=>fn());}};
+ return {showWords(){wordsOpen=true;render();},open(id){if(moduleId!==id||!lessonSelection.has(id)){wordsOpen=false;moduleId=id;lessonId=lessonSelection.get(id)??Object.values(lessons).find(l=>l.module===id)?.id??'';lessonSelection.set(id,lessonId);reset();}controls();render();},selection(){return {lesson:lessonId,kind};},destroy(){stop();listeners.forEach(fn=>fn());}};
 }
 function renderSummary(doc,container,store,modules,entries){
  container.replaceChildren();const title=doc.createElement('h2');title.textContent='Подготовка';container.append(title);

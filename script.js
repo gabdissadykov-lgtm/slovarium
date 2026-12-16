@@ -4912,7 +4912,7 @@ function mount(online=null) {
   function listen(target,event,fn){target.addEventListener(event,fn);if(target.id)listeners.push(()=>target.removeEventListener?.(event,fn));}
   let checkpointMode=false,checkpointAttempt=null,checkpointStopped=false,checkpointMetrics={},checkpointCompleted=new Set(),checkpointEnding=false;
   let reviewMode=false,reviewSession='',reviewCycles={},reviewDone=new Set(),reviewClean=0,reviewAssisted=0,reviewShown=new Set(),reviewHelp=new Set(),reviewHelpOpen=new Set(),reviewInitialSuccess={};
-  let practice=false,practiceKind='words',practiceUses=0,practiceStopped=false,practiceCompleted=0,helpId=null,helpText='',moduleTab='materials';
+  let practice=false,practiceKind='words',practiceUses=0,practiceStopped=false,practiceCompleted=0,helpId=null,helpText='',moduleTab=null;
   const game=new WordGame(Math.random,(kind,id)=>{if(!practice)wallet.reward(kind,id);},observeReview);
   const $=id=>document.getElementById(id);
   const sentenceHelp=createSentenceHelp(document,window,$('sentence-text'),$('word-tooltip'),()=>{const sg=game.sentenceGame;if(sg&&['question','translation'].includes(sg.phase)){if(reviewMode||checkpointMode)sg.taskErrors++;observeReview({kind:'sentences',entry:sg.task.id,type:'bad',reason:'help'});}});
@@ -4993,7 +4993,7 @@ function mount(online=null) {
   }
   function newReviewSession(){reviewSession=reviewAPI?.sessionId()||'';reviewCycles=Object.fromEntries(Object.entries(reviewStore?.state||{}).map(([id,r])=>[id,r.cycle]));reviewDone=new Set();reviewClean=0;reviewAssisted=0;reviewShown=new Set();reviewHelp=new Set();reviewHelpOpen=new Set();reviewInitialSuccess=Object.fromEntries(Object.entries(reviewStore?.state||{}).map(([id,r])=>[id,r.successes.length]));}
   const prepAPI=window.SlovariumPreparation,prepStore=online?.preparation||(prepAPI?new prepAPI.LocalPreparation(storage,courseEntries):null);
-  let materialUI=null;
+  let materialUI=null,studySession=false;
   const stopPrep=prepStore?.watch(()=>{if(online?.role==='parent')renderWallet();});
   function dispose(){disposed=true;cancelHint();stopPrep?.();stopReview?.();stopCheckpoint?.();reviewUI?.destroy();materialUI?.destroy();sentenceHelp.destroy?.();listeners.forEach(stop=>stop());}
   const stopCheckpoint=checkpointStore?.watch(()=>{if(online?.role==='parent')renderWallet();});
@@ -5075,8 +5075,11 @@ function mount(online=null) {
   }
   listen($('checkpoint-start'),'click',startCheckpoint);listen($('checkpoint-next'),'click',checkpointSentences);
   listen($('checkpoint-repeat'),'click',()=>{checkpointMode=false;practice=false;moduleTab='review';game.home();screen='lessons';render();});
-  for(const [id,tab]of [['module-materials','materials'],['module-check','check'],['module-review','review']])listen($(id),'click',()=>{moduleTab=tab;game.home();screen='lessons';practice=false;render();});
-  listen($('practice-start'),'click',()=>{const selection=materialUI?.selection();if(selection?.lesson)start(selection.lesson,{practice:true,kind:selection.kind});});
+  for(const [id,tab]of [['module-materials','materials'],['module-check','check'],['module-review','review']])listen($(id),'click',()=>{moduleTab=tab;studySession=false;game.home();screen='lessons';practice=false;render();$('module-section-title').focus();});
+  listen($('back-module-menu'),'click',()=>{moduleTab=null;studySession=false;showLessons();$('catalog-title').focus();});
+  listen($('study-read'),'click',()=>{if(materialUI?.selection().kind==='words'){materialUI.showWords();return;}studySession=true;render();$('study-session-title').focus();});
+  listen($('study-back'),'click',()=>{studySession=false;render();$('practice-start').focus();});
+  listen($('practice-start'),'click',()=>{const selection=materialUI?.selection();if(selection?.lesson){studySession=false;start(selection.lesson,{practice:true,kind:selection.kind});}});
   listen($('practice-to-check'),'click',()=>start(game.category));
   listen($('practice-stop'),'click',()=>{if(!practice)return;if(checkpointMode){checkpointStopped=true;checkpointStore.complete(checkpointAttempt,true);}practiceCompleted=game.phase==='sentences'?game.sentenceGame.index+(game.sentenceGame.phase==='translated'?1:0):game.index+(game.phase==='feedback'&&game.correct?1:0);practiceStopped=true;game.phase=game.phase==='sentences'?'sentence-complete':'complete';render();});
   listen($('review-open-help'),'click',()=>{const id=game.phase==='sentences'?game.sentenceGame.task.id:game.entry.id;reviewHelpOpen.add(id);render();});
@@ -5111,6 +5114,9 @@ function mount(online=null) {
     $('continue-course').textContent=lastLesson?'Продолжить проверку →':'Открыть тему →';
     $('storage-notice').textContent=progress.saved?'':'Сохранение недоступно. Прогресс останется только до закрытия или обновления страницы.';
     $('module-hub').hidden=!inLessons;
+    $('module-menu').hidden=!inLessons||moduleTab!==null;
+    $('module-section-heading').hidden=!inLessons||moduleTab===null;
+    $('module-section-title').textContent=({materials:'УЧИ и ТРЕНИРУЙСЯ',check:'Пройди проверку — получи монеты',review:'Работа над ошибками'})[moduleTab]||'';
     $('checkpoint-panel').hidden=moduleTab!=='check';
     if(checkpointStore){const allowed=checkpointAPI.available(checkpointStore.access,selectedModule),ready=checkpointAPI.eligible(progress.results,courseLessons,selectedModule);
       $('checkpoint-start').disabled=!allowed||!ready||checkpointStore.blocked;
@@ -5119,10 +5125,15 @@ function mount(online=null) {
     }
     $('review-panel').hidden=moduleTab!=='review';
     if(inLessons&&moduleTab==='review')reviewUI?.open(selectedModule);
-    $('materials-panel').hidden=moduleTab!=='materials';$('practice-panel').hidden=moduleTab!=='materials';$('check-mode-note').hidden=moduleTab!=='check';
+    $('materials-panel').hidden=moduleTab!=='materials';$('check-mode-note').hidden=moduleTab!=='check';
     for(const [id,tab]of [['module-materials','materials'],['module-check','check'],['module-review','review']])$(id).setAttribute('aria-pressed',String(tab===moduleTab));
     if(inLessons)materialUI?.open(selectedModule);
-    $('modules').hidden=inLessons;$('course-lessons').hidden=!inLessons||moduleTab!=='check';$('back-modules').hidden=!inLessons;
+    $('study-selection').hidden=studySession;
+    $('study-session').hidden=!studySession;
+    const study=materialUI?.selection(),studyLesson=courseLessons[study?.lesson];
+    $('study-session-title').textContent=`${selected?.name||''} · Модуль ${selectedModule} · ${studyLesson?`Урок ${studyLesson.number} · ${studyLesson.sections.join(', ')}`:'Весь модуль'} · ${study?.kind==='sentences'?'Предложения':'Слова'}`;
+    $('back-module-menu').hidden=moduleTab==='materials'&&studySession;
+    $('modules').hidden=inLessons;$('course-lessons').hidden=!inLessons||moduleTab!=='check';$('back-modules').hidden=!inLessons||moduleTab==='materials';
     $('catalog-hero').hidden=inLessons;
     $('catalog-title').textContent=inLessons && selected?selected.name:'Выбери тему';
     $('catalog-title').lang=inLessons?'en':'ru';
@@ -5151,7 +5162,7 @@ function mount(online=null) {
       const bar=document.createElement('progress');bar.max=item.lessons;bar.value=passed;bar.setAttribute('aria-label',`Пройдено уроков: ${passed} из ${item.lessons}`);done.replaceChildren(bar,document.createTextNode(done.textContent));
       tile.append(top,art,title,caption,note,done);
       if(locked)tile.disabled=true;
-      if(item.ready&&!locked)listen(tile,'click',()=>{selectedModule=item.id;moduleTab='materials';showLessons();});
+      if(item.ready&&!locked)listen(tile,'click',()=>{selectedModule=item.id;moduleTab=null;studySession=false;showLessons();});
       $('modules').append(tile);
     }
     for(const lesson of Object.values(courseLessons).filter(l=>l.module===selectedModule)) {
@@ -5249,8 +5260,9 @@ function mount(online=null) {
     $('language-steps').hidden=home||complete||sentenceMode;
     if(home) { $(screen==='lessons'?'catalog-title':'home-title').focus();return; }
     const course=courseLessons[game.category],count=game.deck.length;
-    $('back-home').textContent=practice&&!reviewMode&&!checkpointMode?'К изучению':'К урокам';$('complete-home').textContent=practice&&!reviewMode&&!checkpointMode?'К изучению':'К урокам';
-    $('topic').textContent=checkpointMode?`Итог модуля · ${courseModules.find(m=>m.id===selectedModule).name}`:reviewMode?`Работа над ошибками · ${courseModules.find(m=>m.id===selectedModule).name}`:course?.name || categories[game.category].name;
+    $('back-home').hidden=complete&&practice&&!reviewMode&&!checkpointMode;
+    $('back-home').textContent=practice&&!reviewMode&&!checkpointMode?'К выбору урока':'К урокам';$('complete-home').textContent=practice&&!reviewMode&&!checkpointMode?'К выбору урока':'К урокам';
+    $('topic').textContent=checkpointMode?`Итог модуля · ${courseModules.find(m=>m.id===selectedModule).name}`:reviewMode?`Работа над ошибками · ${courseModules.find(m=>m.id===selectedModule).name}`:practice&&course?`${courseModules.find(m=>m.id===selectedModule).name} · Модуль ${selectedModule} · Урок ${course.number} · ${practiceKind==='sentences'?'Предложения':'Слова'}`:course?.name || categories[game.category].name;
     $('progress-bar').max=count*2;
     $('progress').textContent=complete?`${count} из ${count} понятий`:`Слово ${game.index+1} из ${count} · этап ${game.stage+1} из 2`;
     $('progress-bar').value=complete?count*2:game.index*2+game.stage;

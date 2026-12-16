@@ -88,3 +88,29 @@ input{max-width:100%;padding:12px;border:1px solid var(--control);border-radius:
 .module-tabs strong{display:block;font:inherit;margin-bottom:8px}.module-tabs span{display:block;font-size:14px;font-weight:400;line-height:1.5}
 .study-practice{margin:24px 0;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}.study-practice h3{margin:0 0 8px}.study-practice p{margin:8px 0}.study-practice button{margin-top:8px}
 @media(max-width:639px){.module-tabs{grid-template-columns:minmax(0,1fr)}.module-tabs button{padding:16px;font-size:16px}.study-practice{padding:16px}.study-practice button{width:100%}}
+
+/* The topic menu ends at the third action, including in local mode. */
+body:has(#learning:not([hidden]) #module-menu:not([hidden])) footer{display:none}
+#module-section-heading{margin-bottom:24px}
+#module-section-title{margin-top:24px;overflow-wrap:anywhere}
+
+body:has(#learning:not([hidden]) #materials-panel:not([hidden]) #study-selection:not([hidden])) footer{display:none}
+#study-intro{margin:0 0 24px}
+#study-session-title{overflow-wrap:anywhere}
+#practice-start{margin-top:16px}
+@media(max-width:639px){#practice-start,#study-back,#study-read{width:100%;min-height:44px}}
+
+#study-read{margin:8px 12px 8px 0}
+
+/* Inline word carousel: vertical scrolling stays native on touch screens. */
+#word-carousel{margin:16px 0;min-width:0}
+#word-carousel #dictionary-list{touch-action:pan-y;user-select:none}
+#word-carousel .dictionary-entry{min-width:0;overflow-wrap:anywhere}
+#word-carousel .dictionary-languages{grid-template-columns:minmax(0,1fr)}
+#word-carousel .dictionary-masks{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px}
+#word-carousel .dictionary-masks button{flex:1 1 140px;min-height:44px;margin:0}
+.dictionary-navigation{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.dictionary-navigation button{min-width:48px;min-height:48px;flex-shrink:0}
+.dictionary-navigation span{text-align:center;font-size:14px}
+#dictionary-position{font-weight:700}
+#word-carousel summary{min-height:44px;align-content:center;cursor:pointer}
